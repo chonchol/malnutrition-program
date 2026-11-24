@@ -61,11 +61,27 @@ const AssessmentSchema = new mongoose.Schema(
     heightCm: Number,
     weightKg: Number,
     muacCm: Number,
+    bilateralOedema: Boolean,
+    isPregnant: Boolean,
+    hemoglobinGPerDl: Number,
+    anemiaStatus: {
+      type: String,
+      enum: ["Anemia", "No anemia", "Not assessed", "Not classified"],
+    },
+    pregnancyMuacStatus: {
+      type: String,
+      enum: ["Acute malnutrition", "No acute malnutrition", "Insufficient data"],
+    },
     bmi: Number,
     bmiZScore: Number,
     bmiCategory: {
       type: String,
       enum: ["Unknown", "Severe Thinness", "Thinness", "Normal", "Overweight", "Obese"],
+    },
+    weightForHeightZScore: Number,
+    acuteMalnutritionStatus: {
+      type: String,
+      enum: ["SAM", "MAM", "No acute malnutrition", "Insufficient data"],
     },
     nutritionalSupplements: [NutritionalSupplementSchema],
     mentalScore: Number,
@@ -79,6 +95,24 @@ const AssessmentSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+const assessmentSchemaPaths = [
+  "bilateralOedema",
+  "isPregnant",
+  "hemoglobinGPerDl",
+  "anemiaStatus",
+  "pregnancyMuacStatus",
+  "weightForHeightZScore",
+  "acuteMalnutritionStatus",
+];
+const cachedAssessment = mongoose.models.Assessment;
+
+if (
+  cachedAssessment &&
+  !assessmentSchemaPaths.every((path) => cachedAssessment.schema.path(path))
+) {
+  mongoose.deleteModel("Assessment");
+}
 
 export default mongoose.models.Assessment ||
   mongoose.model("Assessment", AssessmentSchema);

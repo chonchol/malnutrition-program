@@ -18,6 +18,15 @@ export async function GET() {
     HeightCm: a.heightCm,
     WeightKg: a.weightKg,
     MUACCm: a.muacCm,
+    Pregnant: a.isPregnant,
+    PregnancyMUACStatus: a.pregnancyMuacStatus,
+    HemoglobinGPerDl: a.hemoglobinGPerDl,
+    AnemiaStatus: a.anemiaStatus,
+    BilateralOedema: a.bilateralOedema,
+    WeightForHeightZScore: a.weightForHeightZScore,
+    AcuteMalnutritionStatus: a.acuteMalnutritionStatus,
+    BMIZScore: a.bmiZScore,
+    BMICategory: a.bmiCategory,
     CreatedAt: a.createdAt,
     ...Object.fromEntries(
       (a.mentalHealth || []).map((q) => [`Q_${q.key || q.question}`, q.response])

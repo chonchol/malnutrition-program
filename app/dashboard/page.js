@@ -289,6 +289,7 @@ export default function DashboardPage() {
                       <th className="px-3 py-2 font-medium">Age</th>
                       <th className="px-3 py-2 font-medium">Gender</th>
                       <th className="px-3 py-2 font-medium">MUAC</th>
+                      <th className="px-3 py-2 font-medium">Nutrition status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -296,7 +297,7 @@ export default function DashboardPage() {
                       <tr>
                         <td
                           className="px-3 py-4 text-slate-500 dark:text-slate-300"
-                          colSpan={6}
+                          colSpan={7}
                         >
                           Loading...
                         </td>
@@ -324,6 +325,9 @@ export default function DashboardPage() {
                           </td>
                           <td className="px-3 py-2 text-slate-700 dark:text-slate-200">
                             {a.muacCm || "-"}
+                          </td>
+                          <td className="px-3 py-2 text-slate-700 dark:text-slate-200">
+                            {a.pregnancyMuacStatus || a.acuteMalnutritionStatus || a.bmiCategory || "-"}
                           </td>
                         </tr>
                       ))

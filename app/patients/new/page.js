@@ -5,26 +5,53 @@ import PlanRow from "@/components/PlanRow";
 import RadioPill from "@/components/RadioPill";
 import StepHeader from "@/components/StepHeader";
 import camps from "@/data/camps.json";
-import { calculateBMI, calculateBMIZScore, getBMICategory } from "@/lib/baz";
-import { clearQueue, getQueuedAssessments, queueAssessment } from "@/lib/offlineQueue";
+import {
+  calculateBMI,
+  calculateBMIZScore,
+  calculateWHZScore,
+  getAcuteMalnutritionStatus,
+  getAnemiaStatus,
+  getBMICategory,
+  getPregnancyMuacStatus,
+} from "@/lib/baz";
+import {
+  clearAssessmentDraft,
+  clearQueue,
+  getAssessmentDraft,
+  getQueuedAssessments,
+  queueAssessment,
+  saveAssessmentDraft,
+} from "@/lib/offlineQueue";
 import { mentalHealthQuestions, responseOptions } from "@/lib/questions";
 import { useSession } from "@/store/useSession";
 import { getTodayDate } from "@/utils/getTodayDate";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const nutritionalSupplements = [
+  "Plumpy'Nut",
+  "Plumpy'Sup",
+  "Plumpy'Mum",
+  "Plumpy'Doz",
+  "Enov Nutributter+",
   "Cerelac (Rice and Milk)",
   "Cerelac (5 fruits, Multigrain & Milk)",
   "Junior Horlicks",
   "Peanut Butter",
-  "Peanut Bar",
+  "Peanut Bar"
 ];
 
 export default function NewPatientPage() {
   const router = useRouter();
   const { user, fetchUser, loading: authLoading } = useSession();
   const [authChecked, setAuthChecked] = useState(false);
+  const [draftCandidate, setDraftCandidate] = useState(null);
+  const [draftOwnerReady, setDraftOwnerReady] = useState(null);
+  const [draftStatus, setDraftStatus] = useState("");
+  const [draftActionBusy, setDraftActionBusy] = useState(false);
+  const draftWriteQueue = useRef(Promise.resolve());
+  const draftGeneration = useRef(0);
+  const skipPatientLookup = useRef(false);
 
   const resetForm = () => {
     setForm({
@@ -44,6 +71,9 @@ export default function NewPatientPage() {
       heightCm: "",
       weightKg: "",
       muacCm: "",
+      bilateralOedema: "",
+      isPregnant: "",
+      hemoglobinGPerDl: "",
       // bmi: "",
       nutritionalSupplements: [],
     });
@@ -73,6 +103,9 @@ export default function NewPatientPage() {
     heightCm: "",
     weightKg: "",
     muacCm: "",
+    bilateralOedema: "",
+    isPregnant: "",
+    hemoglobinGPerDl: "",
     // bmi: "",
     nutritionalSupplements: [],
   });
@@ -87,6 +120,15 @@ export default function NewPatientPage() {
   const [nirogSearchLoading, setNirogSearchLoading] = useState(false);
   const [nirogSearchError, setNirogSearchError] = useState("");
   const [isDataFromPrevious, setIsDataFromPrevious] = useState(false);
+  const draftOwnerId = String(user?.id || user?._id || "");
+
+  const queueDraftWrite = useCallback((operation) => {
+    const nextWrite = draftWriteQueue.current
+      .catch(() => undefined)
+      .then(operation);
+    draftWriteQueue.current = nextWrite;
+    return nextWrite;
+  }, []);
 
   const mentalPayload = useMemo(
     () =>
@@ -146,7 +188,9 @@ export default function NewPatientPage() {
     } else if (currentStep === 1) {
       if (!form.campName) newErrors.campName = "Camp name is required";
       if (!form.patientName) newErrors.patientName = "Patient name is required";
-      if (!form.age) newErrors.age = "Age is required";
+      if (form.age === "") newErrors.age = "Age is required";
+      else if (!Number.isFinite(Number(form.age)) || Number(form.age) < 0)
+        newErrors.age = "Age must be 0 years or older";
       if (!form.gender) newErrors.gender = "Gender is required";
       if (!form.address) newErrors.address = "Address is required";
     } else if (currentStep === 2) {
@@ -159,8 +203,24 @@ export default function NewPatientPage() {
       if (!form.familySize) newErrors.familySize = "Family size is required";
     } else if (currentStep === 3) {
       if (!form.heightCm) newErrors.heightCm = "Height is required";
+      else if (Number(form.heightCm) <= 0) newErrors.heightCm = "Height must be greater than 0";
       if (!form.weightKg) newErrors.weightKg = "Weight is required";
-      if (!form.muacCm && ageInMonths <= 60) newErrors.muacCm = "MUAC is required";
+      else if (Number(form.weightKg) <= 0) newErrors.weightKg = "Weight must be greater than 0";
+      if (ageInMonths >= 6 && ageInMonths <= 59) {
+        if (!form.muacCm) newErrors.muacCm = "MUAC is required";
+        else if (Number(form.muacCm) <= 0) newErrors.muacCm = "MUAC must be greater than 0";
+      }
+      if (pregnancyEligible && form.isPregnant === "")
+        newErrors.isPregnant = "Please record pregnancy status";
+      if (pregnancyEligible && form.isPregnant === "true") {
+        if (!form.muacCm) newErrors.muacCm = "MUAC is required for pregnant patients";
+        else if (Number(form.muacCm) <= 0) newErrors.muacCm = "MUAC must be greater than 0";
+      }
+      if (showHemoglobin && form.hemoglobinGPerDl &&
+        (!Number.isFinite(Number(form.hemoglobinGPerDl)) || Number(form.hemoglobinGPerDl) <= 0))
+        newErrors.hemoglobinGPerDl = "Hemoglobin must be greater than 0";
+      if (ageInMonths >= 0 && ageInMonths <= 60 && form.bilateralOedema === "")
+        newErrors.bilateralOedema = "Please record whether bilateral oedema is present";
     } else if (currentStep === 4) {
       const unanswered = mentalHealthQuestions.filter((q) => !responses[q.key]);
       if (unanswered.length > 0) {
@@ -219,6 +279,35 @@ export default function NewPatientPage() {
     }
   }, [authChecked, user, router]);
 
+  useEffect(() => {
+    if (!authChecked || authLoading || !draftOwnerId) return;
+
+    let active = true;
+    setDraftOwnerReady(null);
+    setDraftCandidate(null);
+    setDraftStatus("");
+
+    getAssessmentDraft(draftOwnerId)
+      .then((draft) => {
+        if (!active) return;
+        if (draft?.version === 1 && draft.form && typeof draft.form === "object") {
+          setDraftCandidate(draft);
+        } else {
+          setDraftOwnerReady(draftOwnerId);
+        }
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Failed to load assessment draft", error);
+        setDraftStatus("Could not load the saved draft from this device.");
+        setDraftOwnerReady(draftOwnerId);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authChecked, authLoading, draftOwnerId]);
+
   const refreshQueueCount = useCallback(async () => {
     const queued = await getQueuedAssessments();
     setQueuedCount(queued.length);
@@ -233,6 +322,11 @@ export default function NewPatientPage() {
 
   // Search for existing patient by NIROG ID
   useEffect(() => {
+    if (skipPatientLookup.current) {
+      skipPatientLookup.current = false;
+      return;
+    }
+
     if (!form.nirogId || form.nirogId.length < 1) {
       setNirogSearchError("");
       setIsDataFromPrevious(false);
@@ -328,11 +422,158 @@ export default function NewPatientPage() {
   }, []);
 
 
-  const ageInMonths = form.age ? Math.floor(Number(form.age) * 12) : null;
+  const ageInMonths = form.age !== "" ? Math.round(Number(form.age) * 12) : null;
+  const pregnancyEligible =
+    form.gender === "Female" && ageInMonths !== null && ageInMonths > 120;
+  const showPregnancyMuac =
+    pregnancyEligible && form.isPregnant === "true";
+  const showChildMuac =
+    ageInMonths >= 6 && ageInMonths <= 59;
+  const showMuac = showChildMuac || showPregnancyMuac;
+  const showHemoglobin =
+    form.gender === "Female" && ageInMonths !== null && ageInMonths >= 120;
 
   const bmi = calculateBMI(form?.weightKg, form?.heightCm);
-  const zScore = calculateBMIZScore({ bmi, ageMonths: ageInMonths, gender: form?.gender });
-  const bmiCategory = getBMICategory(zScore);
+  const bmiZScore = calculateBMIZScore({ bmi, ageMonths: ageInMonths, gender: form?.gender });
+  const bmiCategory = getBMICategory(bmiZScore);
+  const whzScore = calculateWHZScore({
+    weightKg: Number(form.weightKg),
+    heightCm: Number(form.heightCm),
+    ageMonths: ageInMonths,
+    gender: form.gender,
+  });
+  const acuteMalnutritionStatus = getAcuteMalnutritionStatus({
+    whzScore,
+    muacCm: form.muacCm,
+    bilateralOedema: form.bilateralOedema === ""
+      ? null
+      : form.bilateralOedema === "true",
+    ageMonths: ageInMonths,
+  });
+  const pregnancyMuacStatus = getPregnancyMuacStatus({
+    isPregnant: showPregnancyMuac,
+    muacCm: form.muacCm,
+  });
+  const anemiaStatus = getAnemiaStatus({
+    hemoglobinGPerDl: form.hemoglobinGPerDl,
+    ageMonths: ageInMonths,
+    gender: form.gender,
+  });
+
+  const hasDraftContent =
+    step > 0 ||
+    form.date !== getTodayDate() ||
+    Object.entries(form).some(([key, value]) => {
+      if (key === "date") return false;
+      if (key === "surveyType") return value !== "new";
+      if (key === "nutritionalSupplements") {
+        return Array.isArray(value) && value.length > 0;
+      }
+      return value !== "" && value !== null && value !== undefined;
+    }) ||
+    Object.values(responses).some(Boolean) ||
+    Boolean(referralOrg);
+
+  useEffect(() => {
+    if (!draftOwnerId || draftOwnerReady !== draftOwnerId || !hasDraftContent) {
+      return;
+    }
+
+    const generation = draftGeneration.current;
+    setDraftStatus("Saving draft...");
+    const timeout = setTimeout(async () => {
+      if (generation !== draftGeneration.current) return;
+      try {
+        await queueDraftWrite(() =>
+          saveAssessmentDraft(draftOwnerId, {
+            version: 1,
+            form,
+            responses,
+            referralOrg,
+            step,
+          })
+        );
+        if (generation === draftGeneration.current) {
+          setDraftStatus(
+            `Draft saved at ${new Date().toLocaleTimeString()}`
+          );
+        }
+      } catch (error) {
+        console.error("Failed to save assessment draft", error);
+        setDraftStatus("Draft could not be saved on this device.");
+      }
+    }, 500);
+
+    return () => clearTimeout(timeout);
+  }, [
+    draftOwnerId,
+    draftOwnerReady,
+    form,
+    hasDraftContent,
+    queueDraftWrite,
+    referralOrg,
+    responses,
+    step,
+  ]);
+
+  const restoreDraft = () => {
+    if (!draftCandidate) return;
+    const draft = draftCandidate;
+    skipPatientLookup.current = Boolean(draft.form.nirogId);
+    setForm((current) => ({ ...current, ...draft.form }));
+    setResponses(
+      draft.responses && typeof draft.responses === "object"
+        ? draft.responses
+        : {}
+    );
+    setReferralOrg(draft.referralOrg || "");
+    setStep(
+      Number.isInteger(draft.step)
+        ? Math.min(5, Math.max(0, draft.step))
+        : 0
+    );
+    setErrors({});
+    setNirogSearchError("");
+    setIsDataFromPrevious(false);
+    setDraftCandidate(null);
+    setDraftOwnerReady(draftOwnerId);
+    setDraftStatus("Draft restored.");
+  };
+
+  const discardDraft = async () => {
+    if (!draftCandidate) return;
+    draftGeneration.current += 1;
+    setDraftActionBusy(true);
+    try {
+      await queueDraftWrite(() => clearAssessmentDraft(draftOwnerId));
+      setDraftCandidate(null);
+      setDraftOwnerReady(draftOwnerId);
+      setDraftStatus("Saved draft discarded.");
+    } catch (error) {
+      console.error("Failed to discard assessment draft", error);
+      setDraftStatus("Could not discard the saved draft. Please try again.");
+    } finally {
+      setDraftActionBusy(false);
+    }
+  };
+
+  const finishSubmittedAssessment = async (message) => {
+    draftGeneration.current += 1;
+    setDraftOwnerReady(null);
+    try {
+      await queueDraftWrite(() => clearAssessmentDraft(draftOwnerId));
+      setDraftStatus("");
+    } catch (error) {
+      console.error("Failed to clear submitted assessment draft", error);
+      setDraftStatus("Assessment saved, but its local draft could not be cleared.");
+    }
+    setStatus(message);
+    setTimeout(() => {
+      resetForm();
+      setDraftOwnerReady(draftOwnerId);
+      setStatus("");
+    }, 1500);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -348,10 +589,23 @@ export default function NewPatientPage() {
       familySize: form.familySize ? Number(form.familySize) : undefined,
       heightCm: Number(form.heightCm),
       weightKg: Number(form.weightKg),
-      muacCm: Number(form.muacCm),
+      muacCm: showMuac && form.muacCm ? Number(form.muacCm) : undefined,
+      bilateralOedema: ageInMonths <= 60
+        ? form.bilateralOedema === "true"
+        : undefined,
+      isPregnant: pregnancyEligible
+        ? form.isPregnant === "true"
+        : undefined,
+      hemoglobinGPerDl: showHemoglobin && form.hemoglobinGPerDl
+        ? Number(form.hemoglobinGPerDl)
+        : undefined,
+      pregnancyMuacStatus: pregnancyMuacStatus || undefined,
+      anemiaStatus: anemiaStatus || undefined,
       bmi: bmi,
-      bmiZScore: zScore,
+      bmiZScore: bmiZScore,
       bmiCategory: bmiCategory,
+      weightForHeightZScore: whzScore,
+      acuteMalnutritionStatus: acuteMalnutritionStatus,
       nutritionalSupplements: form.nutritionalSupplements.map((s) => ({
         ...s,
         quantity: s.quantity ? Number(s.quantity) : undefined,
@@ -368,22 +622,12 @@ export default function NewPatientPage() {
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error("failed");
-      setStatus("✓ Assessment saved successfully!");
-      // Reset form after successful save
-      setTimeout(() => {
-        resetForm();
-        setStatus("");
-      }, 1500);
+      await finishSubmittedAssessment("✓ Assessment saved successfully!");
     };
 
     if (typeof navigator === "undefined" || !navigator.onLine) {
       await queueAssessment(payload);
-      setStatus("✓ Saved offline. We will sync when back online.");
-      // Reset form after queuing
-      setTimeout(() => {
-        resetForm();
-        setStatus("");
-      }, 1500);
+      await finishSubmittedAssessment("✓ Saved offline. We will sync when back online.");
       refreshQueueCount();
       return;
     }
@@ -392,18 +636,62 @@ export default function NewPatientPage() {
       await saveOnline();
     } catch (error) {
       await queueAssessment(payload);
-      setStatus("✓ Server unreachable. Saved offline and will auto sync.");
-      // Reset form after queuing
-      setTimeout(() => {
-        resetForm();
-        setStatus("");
-      }, 1500);
+      await finishSubmittedAssessment("✓ Server unreachable. Saved offline and will auto sync.");
       refreshQueueCount();
     }
   };
 
   return (
     <main className="min-h-screen px-4 py-10">
+      {draftCandidate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="assessment-draft-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900">
+            <h2
+              id="assessment-draft-title"
+              className="text-lg font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Incomplete assessment found
+            </h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              Resume the draft saved on this device
+              {draftCandidate.updatedAt
+                ? ` at ${new Date(draftCandidate.updatedAt).toLocaleString()}.`
+                : "."}
+            </p>
+            {draftStatus && (
+              <p role="status" className="mt-2 text-sm text-red-600">
+                {draftStatus}
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={discardDraft}
+                disabled={draftActionBusy}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {draftActionBusy ? "Discarding..." : "Discard draft"}
+              </button>
+              <button
+                type="button"
+                onClick={restoreDraft}
+                disabled={draftActionBusy}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                Resume assessment
+              </button>
+            </div>
+            <p className="mt-4 text-xs text-slate-500">
+              Draft data is stored only in this browser on this device.
+            </p>
+          </div>
+        </div>
+      )}
       {!authChecked || authLoading ? (
         <div className="flex items-center justify-center min-h-screen bg-slate-50 dark:bg-slate-950">
           <div className="text-center">
@@ -426,6 +714,14 @@ export default function NewPatientPage() {
               <p className="text-sm text-slate-600 dark:text-slate-300">
                 Works offline. Auto-sync when connection resumes.
               </p>
+              {draftStatus && !draftCandidate && (
+                <p
+                  role="status"
+                  className="mt-1 text-xs text-slate-500 dark:text-slate-400"
+                >
+                  {draftStatus}
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
               <span
@@ -699,16 +995,46 @@ export default function NewPatientPage() {
                       )}
                       <div className="mt-2 flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
                         <Input
+                          label="Age (years)"
                           type="number"
+                          min={0}
+                          step={0.01}
                           value={form.age}
                           onChange={(e) => {
-                            setForm({ ...form, age: e.target.value });
+                            const nextAgeMonths = e.target.value === ""
+                              ? null
+                              : Math.round(Number(e.target.value) * 12);
+                            setForm((prev) => {
+                              const nextPregnancyEligible =
+                                prev.gender === "Female" &&
+                                nextAgeMonths !== null &&
+                                nextAgeMonths > 120;
+                              const nextPregnancyStatus = nextPregnancyEligible
+                                ? prev.isPregnant
+                                : "";
+                              const muacStillApplies =
+                                (nextAgeMonths >= 6 && nextAgeMonths <= 59) ||
+                                (nextPregnancyEligible && nextPregnancyStatus === "true");
+                              return {
+                                ...prev,
+                                age: e.target.value,
+                                isPregnant: nextPregnancyStatus,
+                                muacCm: muacStillApplies ? prev.muacCm : "",
+                                hemoglobinGPerDl:
+                                  nextAgeMonths !== null && nextAgeMonths >= 120
+                                    ? prev.hemoglobinGPerDl
+                                    : "",
+                              };
+                            });
                             handleFormChange("age", e.target.value);
                           }}
                           error={errors.age}
                           required
                         />
                       </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Decimal years are accepted (for example, 0.08 is about 1 month; 0.5 is 6 months).
+                      </p>
                     </div>
 
                     <div className="rounded-xl border border-slate-100 bg-white px-3 py-3">
@@ -729,7 +1055,17 @@ export default function NewPatientPage() {
                             }`}
                           value={form.gender}
                           onChange={(e) => {
-                            setForm({ ...form, gender: e.target.value });
+                            setForm((prev) => ({
+                              ...prev,
+                              gender: e.target.value,
+                              ...(e.target.value !== "Female"
+                                ? {
+                                  isPregnant: "",
+                                  muacCm: "",
+                                  hemoglobinGPerDl: "",
+                                }
+                                : {}),
+                            }));
                             handleFormChange("gender", e.target.value);
                           }}
                           required
@@ -978,8 +1314,16 @@ export default function NewPatientPage() {
                 </h3>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   <Input
-                    label="Height (cm)"
+                    label={
+                      ageInMonths !== null && ageInMonths < 24
+                        ? "Recumbent length (cm)"
+                        : ageInMonths !== null && ageInMonths <= 60
+                          ? "Standing height (cm)"
+                          : "Height (cm)"
+                    }
                     type="number"
+                    min={0}
+                    step="any"
                     value={form.heightCm}
                     onChange={(e) => {
                       setForm({ ...form, heightCm: e.target.value });
@@ -998,9 +1342,48 @@ export default function NewPatientPage() {
                     error={errors.weightKg}
                   />
 
-                  {ageInMonths <= 60 && (<Input
+                  {pregnancyEligible && (
+                    <fieldset className="w-full">
+                      <legend className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                        Is the patient pregnant?
+                      </legend>
+                      <div className="mt-2 flex gap-4">
+                        {[
+                          { label: "Yes", value: "true" },
+                          { label: "No", value: "false" },
+                        ].map((option) => (
+                          <label key={option.value} className="flex items-center gap-2 text-sm text-slate-700">
+                            <input
+                              type="radio"
+                              name="isPregnant"
+                              value={option.value}
+                              checked={form.isPregnant === option.value}
+                              onChange={(e) => {
+                                setForm((prev) => ({
+                                  ...prev,
+                                  isPregnant: e.target.value,
+                                  ...(e.target.value === "false" ? { muacCm: "" } : {}),
+                                }));
+                                handleFormChange("isPregnant", e.target.value);
+                              }}
+                            />
+                            {option.label}
+                          </label>
+                        ))}
+                      </div>
+                      {errors.isPregnant && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errors.isPregnant}
+                        </p>
+                      )}
+                    </fieldset>
+                  )}
+
+                  {showMuac && (<Input
                     label="MUAC (cm)"
                     type="number"
+                    min={0}
+                    step="any"
                     value={form.muacCm}
                     onChange={(e) => {
                       setForm({ ...form, muacCm: e.target.value });
@@ -1009,6 +1392,71 @@ export default function NewPatientPage() {
                     error={errors.muacCm}
                   />)}
 
+                  {showPregnancyMuac && (
+                    <div className="w-full">
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                        Pregnancy malnutrition status
+                      </p>
+                      <p className="mt-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
+                        {pregnancyMuacStatus}
+                      </p>
+                    </div>
+                  )}
+
+                  {showHemoglobin && (
+                    <div className="w-full">
+                      <Input
+                        label="Hemoglobin (g/dL)"
+                        type="number"
+                        min={0}
+                        step="0.1"
+                        value={form.hemoglobinGPerDl}
+                        onChange={(e) => {
+                          setForm({ ...form, hemoglobinGPerDl: e.target.value });
+                          handleFormChange("hemoglobinGPerDl", e.target.value);
+                        }}
+                        error={errors.hemoglobinGPerDl}
+                      />
+                      {form.hemoglobinGPerDl && (
+                        <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">
+                          {anemiaStatus === "Not classified"
+                            ? "No anemia cutoff configured for age over 19 years."
+                            : `${anemiaStatus}${ageInMonths < 144
+                              ? " (cutoff: <11.5 g/dL)"
+                              : " (cutoff: <12 g/dL)"
+                            }`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {ageInMonths >= 0 && ageInMonths <= 60 && (
+                    <div className="w-full">
+                      <label className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                        Bilateral pitting oedema
+                      </label>
+                      <select
+                        className={`mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${errors.bilateralOedema
+                          ? "border-red-300 focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                          : "border-slate-200 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                          }`}
+                        value={form.bilateralOedema}
+                        onChange={(e) => {
+                          setForm({ ...form, bilateralOedema: e.target.value });
+                          handleFormChange("bilateralOedema", e.target.value);
+                        }}
+                      >
+                        <option value="">Select</option>
+                        <option value="true">Present</option>
+                        <option value="false">Absent</option>
+                      </select>
+                      {errors.bilateralOedema && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errors.bilateralOedema}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* <Input
                     label="BMI (kg/m2)"
@@ -1025,12 +1473,17 @@ export default function NewPatientPage() {
 
                   <div className="w-full">
                     <p className="text-sm font-medium text-slate-700 mt-1">Malnutrition Status: </p>
-                    {ageInMonths <= 60 ? (
+                    {ageInMonths === null ? (
+                      <div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-500">
+                        Enter age to determine the appropriate nutrition status.
+                      </div>
+                    ) : ageInMonths <= 60 ? (
                       <div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none transition-colors border-slate-200 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100">
-                        {form.muacCm ? (form.muacCm < 11.5 ? "Severe Acute Malnutrition" : form.muacCm >= 11.5 && form.muacCm < 12.5 ? "Moderate Acute Malnutrition" : "Normal") : "N/A"}
+                        WHZ: {whzScore === null ? "N/A" : whzScore.toFixed(2)} —{" "}
+                        {acuteMalnutritionStatus || "N/A"}
                       </div>
                     ) : (<div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none transition-colors border-slate-200 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100">
-                      BMI: {bmi} - ZScore {zScore === null ? "N/A" : `: ${zScore}`} - {bmiCategory}
+                      BMI: {bmi} - BAZ {bmiZScore === null ? "N/A" : `: ${bmiZScore}`} - {bmiCategory}
                     </div>)}
                   </div>
 
@@ -1042,107 +1495,122 @@ export default function NewPatientPage() {
                   </div> */}
 
                   <div className="col-span-2 space-y-3">
-                    <label className="text-sm font-semibold text-slate-800">
-                      Nutritional Supplements
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-slate-800">
+                        Nutritional Supplements
+                      </p>
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                        {form.nutritionalSupplements.length} selected
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-500">
                       Select one or more supplements patient is taking
                     </p>
-                    <div className="space-y-2 rounded-xl border border-slate-100 bg-white p-3">
-                      {nutritionalSupplements.map((supplement) => {
-                        const selectedSupplement =
-                          form.nutritionalSupplements.find(
-                            (s) => s.type === supplement
-                          );
-                        return (
-                          <div
-                            key={supplement}
-                            className="border-b border-slate-100 pb-2 last:border-b-0 last:pb-0"
-                          >
-                            <label className="flex items-center gap-2 cursor-pointer mb-2">
-                              <input
-                                type="checkbox"
-                                checked={!!selectedSupplement}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setForm((prev) => ({
-                                      ...prev,
-                                      nutritionalSupplements: [
-                                        ...prev.nutritionalSupplements,
-                                        {
-                                          type: supplement,
-                                          quantity: "",
-                                          unit: "",
-                                        },
-                                      ],
-                                    }));
-                                  } else {
-                                    setForm((prev) => ({
-                                      ...prev,
-                                      nutritionalSupplements:
-                                        prev.nutritionalSupplements.filter(
-                                          (s) => s.type !== supplement
-                                        ),
-                                    }));
-                                  }
-                                }}
-                                className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                              />
-                              <span className="text-sm font-medium text-slate-700">
-                                {supplement}
-                              </span>
-                            </label>
-                            {selectedSupplement && (
-                              <div className="ml-6 flex gap-2">
+                    <div className="rounded-xl border border-slate-100 bg-white p-2.5">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                        {nutritionalSupplements.map((supplement) => {
+                          const selectedSupplement =
+                            form.nutritionalSupplements.find(
+                              (s) => s.type === supplement
+                            );
+                          return (
+                            <div
+                              key={supplement}
+                              className={`rounded-lg border p-2.5 transition-colors ${
+                                selectedSupplement
+                                  ? "border-emerald-300 bg-emerald-50/60"
+                                  : "border-slate-200 bg-white hover:border-slate-300"
+                              }`}
+                            >
+                              <label className="flex min-h-6 cursor-pointer items-start gap-2">
                                 <input
-                                  type="number"
-                                  placeholder="Quantity"
-                                  value={selectedSupplement.quantity}
+                                  type="checkbox"
+                                  checked={!!selectedSupplement}
                                   onChange={(e) => {
-                                    setForm((prev) => ({
-                                      ...prev,
-                                      nutritionalSupplements:
-                                        prev.nutritionalSupplements.map((s) =>
-                                          s.type === supplement
-                                            ? { ...s, quantity: e.target.value }
-                                            : s
-                                        ),
-                                    }));
-                                    handleFormChange(
-                                      "nutritionalSupplements",
-                                      e.target.value
-                                    );
+                                    if (e.target.checked) {
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        nutritionalSupplements: [
+                                          ...prev.nutritionalSupplements,
+                                          {
+                                            type: supplement,
+                                            quantity: "",
+                                            unit: "",
+                                          },
+                                        ],
+                                      }));
+                                    } else {
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        nutritionalSupplements:
+                                          prev.nutritionalSupplements.filter(
+                                            (s) => s.type !== supplement
+                                          ),
+                                      }));
+                                    }
                                   }}
-                                  className="flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                                 />
-                                <select
-                                  value={selectedSupplement.unit}
-                                  onChange={(e) => {
-                                    setForm((prev) => ({
-                                      ...prev,
-                                      nutritionalSupplements:
-                                        prev.nutritionalSupplements.map((s) =>
-                                          s.type === supplement
-                                            ? { ...s, unit: e.target.value }
-                                            : s
-                                        ),
-                                    }));
-                                    handleFormChange(
-                                      "nutritionalSupplements",
-                                      e.target.value
-                                    );
-                                  }}
-                                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
-                                >
-                                  <option value="">Unit</option>
-                                  <option value="Spoon">Spoon</option>
-                                  <option value="Piece">Piece</option>
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                                <span className="text-sm font-medium leading-5 text-slate-700">
+                                  {supplement}
+                                </span>
+                              </label>
+                              {selectedSupplement && (
+                                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2 pl-6">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step="any"
+                                    placeholder="Quantity"
+                                    aria-label={`${supplement} quantity`}
+                                    value={selectedSupplement.quantity}
+                                    onChange={(e) => {
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        nutritionalSupplements:
+                                          prev.nutritionalSupplements.map((s) =>
+                                            s.type === supplement
+                                              ? { ...s, quantity: e.target.value }
+                                              : s
+                                          ),
+                                      }));
+                                      handleFormChange(
+                                        "nutritionalSupplements",
+                                        e.target.value
+                                      );
+                                    }}
+                                    className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                                  />
+                                  <select
+                                    aria-label={`${supplement} unit`}
+                                    value={selectedSupplement.unit}
+                                    onChange={(e) => {
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        nutritionalSupplements:
+                                          prev.nutritionalSupplements.map((s) =>
+                                            s.type === supplement
+                                              ? { ...s, unit: e.target.value }
+                                              : s
+                                          ),
+                                      }));
+                                      handleFormChange(
+                                        "nutritionalSupplements",
+                                        e.target.value
+                                      );
+                                    }}
+                                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                                  >
+                                    <option value="">Unit</option>
+                                    <option value="Spoon">Spoon</option>
+                                    <option value="Piece">Piece</option>
+                                  </select>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>

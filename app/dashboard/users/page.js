@@ -81,7 +81,7 @@ export default function FieldUsersPage() {
       <div
         className={`transition-all duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
       >
-        <div className="mx-auto max-w-4xl space-y-6 px-4 py-10">
+        <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
           <header className="glass rounded-3xl px-6 py-5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-emerald-600">
               Admin

@@ -168,6 +168,21 @@ export default function ReportsPage() {
                 Height: a.heightCm || "N/A",
                 Weight: a.weightKg || "N/A",
                 MUAC: a.muacCm || "N/A",
+                Pregnant: typeof a.isPregnant === "boolean"
+                    ? a.isPregnant ? "Yes" : "No"
+                    : "N/A",
+                "Pregnancy MUAC status": a.pregnancyMuacStatus || "N/A",
+                "Hemoglobin (g/dL)": a.hemoglobinGPerDl ?? "N/A",
+                "Anemia status": a.anemiaStatus || "N/A",
+                "Bilateral oedema": a.bilateralOedema === true
+                    ? "Present"
+                    : a.bilateralOedema === false
+                        ? "Absent"
+                        : "N/A",
+                WHZ: a.weightForHeightZScore ?? "N/A",
+                "Acute malnutrition status": a.acuteMalnutritionStatus || "N/A",
+                BAZ: a.bmiZScore ?? "N/A",
+                "BMI category": a.bmiCategory || "N/A",
                 "Mental Health Score": a.mentalScore || "N/A",
                 "Mental Health Risk": a.mentalRisk || "N/A",
                 "Referred Organization": a.referralOrg || "N/A",
@@ -458,6 +473,9 @@ export default function ReportsPage() {
                                                 <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
                                                     MUAC
                                                 </th>
+                                                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                                                    Nutrition status
+                                                </th>
 
                                                 <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
                                                     Mental Health Score
@@ -495,6 +513,9 @@ export default function ReportsPage() {
                                                     </td>
                                                     <td className="px-6 py-3 text-sm text-slate-600 dark:text-slate-400">
                                                         {assessment.muacCm || "N/A"}
+                                                    </td>
+                                                    <td className="px-6 py-3 text-sm text-slate-600 dark:text-slate-400">
+                                                        {assessment.pregnancyMuacStatus || assessment.acuteMalnutritionStatus || assessment.bmiCategory || "N/A"}
                                                     </td>
                                                     <td className="px-6 py-3">
                                                         <span

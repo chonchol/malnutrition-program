@@ -194,7 +194,7 @@ export default function PatientHistoryPage() {
                             </div>
                             <div>
                               <span className="font-semibold">
-                                Height (cm):
+                                Length/Height (cm):
                               </span>{" "}
                               {a.heightCm ?? "N/A"}
                             </div>
@@ -207,6 +207,42 @@ export default function PatientHistoryPage() {
                             <div>
                               <span className="font-semibold">MUAC (cm):</span>{" "}
                               {a.muacCm ?? "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Pregnant:</span>{" "}
+                              {typeof a.isPregnant === "boolean"
+                                ? a.isPregnant ? "Yes" : "No"
+                                : "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Pregnancy MUAC status:</span>{" "}
+                              {a.pregnancyMuacStatus || "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Hemoglobin (g/dL):</span>{" "}
+                              {a.hemoglobinGPerDl ?? "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Anemia status:</span>{" "}
+                              {a.anemiaStatus || "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Bilateral oedema:</span>{" "}
+                              {typeof a.bilateralOedema === "boolean"
+                                ? a.bilateralOedema ? "Present" : "Absent"
+                                : "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">WHZ:</span>{" "}
+                              {a.weightForHeightZScore ?? "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Acute malnutrition status:</span>{" "}
+                              {a.acuteMalnutritionStatus || "N/A"}
+                            </div>
+                            <div>
+                              <span className="font-semibold">BAZ:</span>{" "}
+                              {a.bmiZScore ?? "N/A"} ({a.bmiCategory || "N/A"})
                             </div>
                             <div>
                               <span className="font-semibold">
