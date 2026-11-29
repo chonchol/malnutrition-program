@@ -1,5 +1,18 @@
 import mongoose from "mongoose";
 
+const nutritionalSupplementTypes = [
+  "Plumpy'Nut",
+  "Plumpy'Sup",
+  "Plumpy'Mum",
+  "Plumpy'Doz",
+  "Enov Nutributter+",
+  "Cerelac (Rice and Milk)",
+  "Cerelac (5 fruits, Multigrain & Milk)",
+  "Junior Horlicks",
+  "Peanut Butter",
+  "Peanut Bar",
+];
+
 const MentalResponseSchema = new mongoose.Schema(
   {
     key: String,
@@ -13,13 +26,7 @@ const NutritionalSupplementSchema = new mongoose.Schema(
   {
     type: {
       type: String,
-      enum: [
-        "Cerelac (Rice and Milk)",
-        "Cerelac (5 fruits, Multigrain & Milk)",
-        "Junior Horlicks",
-        "Peanut Butter",
-        "Peanut Bar",
-      ],
+      enum: nutritionalSupplementTypes,
     },
     quantity: Number,
     unit: {
@@ -90,13 +97,23 @@ const AssessmentSchema = new mongoose.Schema(
       enum: ["low", "moderate", "high"],
     },
     referralOrg: String,
+    clientId: { type: String, default: undefined },
     mentalHealth: [MentalResponseSchema],
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }
 );
 
+AssessmentSchema.index(
+  { createdBy: 1, clientId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientId: { $type: "string" } },
+  }
+);
+
 const assessmentSchemaPaths = [
+  "clientId",
   "bilateralOedema",
   "isPregnant",
   "hemoglobinGPerDl",
@@ -106,10 +123,17 @@ const assessmentSchemaPaths = [
   "acuteMalnutritionStatus",
 ];
 const cachedAssessment = mongoose.models.Assessment;
+const cachedSupplementTypes =
+  cachedAssessment?.schema
+    .path("nutritionalSupplements")
+    ?.schema?.path("type")?.enumValues || [];
 
 if (
   cachedAssessment &&
-  !assessmentSchemaPaths.every((path) => cachedAssessment.schema.path(path))
+  (!assessmentSchemaPaths.every((path) => cachedAssessment.schema.path(path)) ||
+    !nutritionalSupplementTypes.every((type) =>
+      cachedSupplementTypes.includes(type)
+    ))
 ) {
   mongoose.deleteModel("Assessment");
 }

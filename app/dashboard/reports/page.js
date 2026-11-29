@@ -6,12 +6,15 @@ import { endOfDay, format, parseISO, startOfDay } from "date-fns";
 import { ChevronLeft, ChevronRight, Download, Filter, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { loadAssessments } from "@/lib/assessmentSync";
+import { getAssessments } from "@/lib/offlineVault";
 
 export default function ReportsPage() {
     const router = useRouter();
     const { user, fetchUser, logout } = useSession();
     const [assessments, setAssessments] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [syncError, setSyncError] = useState("");
     const [authChecked, setAuthChecked] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -52,15 +55,36 @@ export default function ReportsPage() {
         }
         const load = async () => {
             setLoading(true);
-            const res = await fetch("/api/patients");
-            if (res.ok) {
-                const data = await res.json();
-                setAssessments(data.assessments || []);
+            setSyncError("");
+            try {
+                const result = await loadAssessments(user.id);
+                setAssessments(result.assessments);
+                if (result.syncError) {
+                    setSyncError(`Showing saved device data; sync failed: ${result.syncError.message}`);
+                }
+            } catch (error) {
+                setSyncError(error.message);
+            } finally {
+                setLoading(false);
             }
-            setLoading(false);
         };
         load();
     }, [authChecked, user, router]);
+
+    useEffect(() => {
+        if (!user?.id) return;
+        const handleSyncComplete = () => {
+            try {
+                setAssessments(getAssessments(user.id));
+                setSyncError("");
+            } catch (error) {
+                setSyncError(error.message);
+            }
+        };
+        window.addEventListener("assessment-sync-complete", handleSyncComplete);
+        return () =>
+            window.removeEventListener("assessment-sync-complete", handleSyncComplete);
+    }, [user?.id]);
 
     // Note: page reset handled in filter handlers and limit change to avoid
     // calling setState synchronously inside an effect.
@@ -226,6 +250,11 @@ export default function ReportsPage() {
             >
                 <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
                     <div className="space-y-6">
+                        {syncError && (
+                            <p role="alert" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                                {syncError}
+                            </p>
+                        )}
                         {/* Header */}
                         <header className="glass rounded-3xl px-4 py-3">
                             <div className="flex items-center justify-between">

@@ -15,13 +15,16 @@ import {
   getPregnancyMuacStatus,
 } from "@/lib/baz";
 import {
+  completeAssessmentSync,
   clearAssessmentDraft,
-  clearQueue,
+  createAssessmentClientId,
+  getAssessmentByNirogId,
   getAssessmentDraft,
   getQueuedAssessments,
   queueAssessment,
   saveAssessmentDraft,
 } from "@/lib/offlineQueue";
+import { syncAssessments } from "@/lib/assessmentSync";
 import { mentalHealthQuestions, responseOptions } from "@/lib/questions";
 import { useSession } from "@/store/useSession";
 import { getTodayDate } from "@/utils/getTodayDate";
@@ -309,9 +312,15 @@ export default function NewPatientPage() {
   }, [authChecked, authLoading, draftOwnerId]);
 
   const refreshQueueCount = useCallback(async () => {
-    const queued = await getQueuedAssessments();
-    setQueuedCount(queued.length);
-  }, []);
+    if (!draftOwnerId) return;
+    try {
+      const queued = getQueuedAssessments(draftOwnerId);
+      setQueuedCount(queued.length);
+    } catch (error) {
+      console.error("Unable to read the offline queue", error);
+      setStatus(`Offline storage unavailable: ${error.message}`);
+    }
+  }, [draftOwnerId]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -337,7 +346,31 @@ export default function NewPatientPage() {
     const timer = setTimeout(async () => {
       setNirogSearchLoading(true);
       setNirogSearchError("");
+      let localAssessment = null;
+      const applyPreviousAssessment = (previous) => {
+        setForm((prev) => ({
+          ...prev,
+          campName: previous.campName || prev.campName,
+          patientName: previous.patientName || prev.patientName,
+          age: previous.age?.toString() || prev.age,
+          gender: previous.gender || prev.gender,
+          address: previous.address || prev.address,
+          schoolStatus: previous.schoolStatus || prev.schoolStatus,
+          campStayYears: previous.campStayYears?.toString() || prev.campStayYears,
+          livesWithParents: previous.livesWithParents || prev.livesWithParents,
+          familySize: previous.familySize?.toString() || prev.familySize,
+        }));
+        setIsDataFromPrevious(true);
+      };
       try {
+        localAssessment = getAssessmentByNirogId(
+          draftOwnerId,
+          form.nirogId
+        );
+        if (!navigator.onLine && localAssessment) {
+          applyPreviousAssessment(localAssessment);
+          return;
+        }
         const res = await fetch(
           `/api/patients/search?nirogId=${encodeURIComponent(form.nirogId)}`
         );
@@ -345,63 +378,57 @@ export default function NewPatientPage() {
           const data = await res.json();
           if (data.found && data.data) {
             // Auto-populate the form with previous patient data
-            setForm((prev) => ({
-              ...prev,
-              campName: data.data.campName || prev.campName,
-              patientName: data.data.patientName || prev.patientName,
-              age: data.data.age?.toString() || prev.age,
-              gender: data.data.gender || prev.gender,
-              address: data.data.address || prev.address,
-              schoolStatus: data.data.schoolStatus || prev.schoolStatus,
-              campStayYears:
-                data.data.campStayYears?.toString() || prev.campStayYears,
-              livesWithParents:
-                data.data.livesWithParents || prev.livesWithParents,
-              familySize: data.data.familySize?.toString() || prev.familySize,
-            }));
-            setIsDataFromPrevious(true);
+            applyPreviousAssessment(data.data);
             setNirogSearchError(""); // Clear any previous errors
           } else {
-            setIsDataFromPrevious(false);
+            if (!localAssessment) setIsDataFromPrevious(false);
             setNirogSearchError(""); // New patient - no error
           }
         } else {
           const error = await res.json();
-          setNirogSearchError(error.error || "Search failed");
-          setIsDataFromPrevious(false);
+          if (localAssessment) {
+            applyPreviousAssessment(localAssessment);
+          } else {
+            setNirogSearchError(error.error || "Search failed");
+            setIsDataFromPrevious(false);
+          }
         }
       } catch (error) {
         console.error("Search error:", error);
-        setNirogSearchError(""); // Don't show error on network issues
-        setIsDataFromPrevious(false);
+        if (localAssessment) {
+          applyPreviousAssessment(localAssessment);
+        } else {
+          setNirogSearchError(
+            navigator.onLine
+              ? "Search failed. Please try again."
+              : "No saved record is available offline."
+          );
+          setIsDataFromPrevious(false);
+        }
       } finally {
         setNirogSearchLoading(false);
       }
     }, 500); // Debounce for 500ms
 
     return () => clearTimeout(timer);
-  }, [form.nirogId]);
+  }, [form.nirogId, draftOwnerId]);
 
-  const syncQueue = async () => {
-    const queued = await getQueuedAssessments();
-    if (
-      !queued.length ||
-      (typeof navigator !== "undefined" && !navigator.onLine)
-    )
-      return;
+  const syncQueue = useCallback(async () => {
+    if (!draftOwnerId || typeof navigator === "undefined" || !navigator.onLine) return;
     setSyncing(true);
-    const res = await fetch("/api/patients/bulk", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ assessments: queued }),
-    });
-    if (res.ok) {
-      await clearQueue();
-      setQueuedCount(0);
-      setStatus("Queued records synced");
+    try {
+      const result = await syncAssessments(draftOwnerId);
+      await refreshQueueCount();
+      if (result.status === "synced") {
+        setStatus("Offline data synchronized.");
+      }
+    } catch (error) {
+      console.error("Offline assessment sync failed", error);
+      setStatus(`Sync failed: ${error.message}`);
+    } finally {
+      setSyncing(false);
     }
-    setSyncing(false);
-  };
+  }, [draftOwnerId, refreshQueueCount]);
 
   useEffect(() => {
     const updateOnlineStatus = () => {
@@ -419,8 +446,11 @@ export default function NewPatientPage() {
       window.removeEventListener("online", onlineHandler);
       window.removeEventListener("offline", offlineHandler);
     };
-  }, []);
+  }, [syncQueue]);
 
+  useEffect(() => {
+    if (draftOwnerReady === draftOwnerId && isOnline) syncQueue();
+  }, [draftOwnerReady, draftOwnerId, isOnline, syncQueue]);
 
   const ageInMonths = form.age !== "" ? Math.round(Number(form.age) * 12) : null;
   const pregnancyEligible =
@@ -579,7 +609,12 @@ export default function NewPatientPage() {
     e.preventDefault();
     if (step !== 5) return;
     setStatus("");
+    if (!draftOwnerId) {
+      setStatus("Sign in before saving an assessment.");
+      return;
+    }
     const payload = {
+      clientId: createAssessmentClientId(),
       ...form,
       date: form.date ? new Date(form.date) : new Date(),
       age: Number(form.age),
@@ -609,6 +644,7 @@ export default function NewPatientPage() {
       nutritionalSupplements: form.nutritionalSupplements.map((s) => ({
         ...s,
         quantity: s.quantity ? Number(s.quantity) : undefined,
+        unit: s.unit || undefined,
       })),
       mentalHealth: mentalPayload,
       mentalScore: totalScore,
@@ -616,28 +652,68 @@ export default function NewPatientPage() {
       referralOrg,
     };
     const saveOnline = async () => {
-      const res = await fetch("/api/patients", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error("failed");
-      await finishSubmittedAssessment("✓ Assessment saved successfully!");
+      let res;
+      try {
+        res = await fetch("/api/patients", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        await queueAssessment(draftOwnerId, payload);
+        await finishSubmittedAssessment("✓ Server unreachable. Saved offline and will auto sync.");
+        await refreshQueueCount();
+        return;
+      }
+      if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        if (res.status >= 500) {
+          await queueAssessment(draftOwnerId, payload);
+          await finishSubmittedAssessment(
+            "✓ Server unavailable. Saved offline and will retry sync."
+          );
+          await refreshQueueCount();
+          return;
+        }
+        const validationDetails = Array.isArray(error?.details)
+          ? error.details
+              .map((detail) =>
+                [detail.field, detail.message].filter(Boolean).join(": ")
+              )
+              .join("; ")
+          : "";
+        throw new Error(
+          [error?.error || "Unable to save assessment.", validationDetails]
+            .filter(Boolean)
+            .join(" — ")
+        );
+      }
+      const result = await res.json();
+      let successMessage = "✓ Assessment saved successfully!";
+      try {
+        await completeAssessmentSync(draftOwnerId, [result.assessment]);
+      } catch (error) {
+        console.error("Assessment saved online but could not be cached", error);
+        successMessage = "✓ Assessment saved online. Local cache could not be updated.";
+      }
+      await finishSubmittedAssessment(successMessage);
     };
 
     if (typeof navigator === "undefined" || !navigator.onLine) {
-      await queueAssessment(payload);
-      await finishSubmittedAssessment("✓ Saved offline. We will sync when back online.");
-      refreshQueueCount();
+      try {
+        await queueAssessment(draftOwnerId, payload);
+        await finishSubmittedAssessment("✓ Saved offline. We will sync when back online.");
+        await refreshQueueCount();
+      } catch (error) {
+        setStatus(`Unable to save offline: ${error.message}`);
+      }
       return;
     }
 
     try {
       await saveOnline();
     } catch (error) {
-      await queueAssessment(payload);
-      await finishSubmittedAssessment("✓ Server unreachable. Saved offline and will auto sync.");
-      refreshQueueCount();
+      setStatus(error.message);
     }
   };
 

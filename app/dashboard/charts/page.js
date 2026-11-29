@@ -20,6 +20,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, Line, Pie } from "react-chartjs-2";
 import { useTheme } from "@/components/ThemeProvider";
+import { loadAssessments } from "@/lib/assessmentSync";
+import { getAssessments } from "@/lib/offlineVault";
 
 ChartJS.register(
     CategoryScale,
@@ -78,6 +80,7 @@ export default function ChartsPage() {
     const { theme } = useTheme();
     const [assessments, setAssessments] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [syncError, setSyncError] = useState("");
     const [authChecked, setAuthChecked] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -106,15 +109,36 @@ export default function ChartsPage() {
         }
         const load = async () => {
             setLoading(true);
-            const res = await fetch("/api/patients");
-            if (res.ok) {
-                const data = await res.json();
-                setAssessments(data.assessments || []);
+            setSyncError("");
+            try {
+                const result = await loadAssessments(user.id);
+                setAssessments(result.assessments);
+                if (result.syncError) {
+                    setSyncError(`Showing saved device data; sync failed: ${result.syncError.message}`);
+                }
+            } catch (error) {
+                setSyncError(error.message);
+            } finally {
+                setLoading(false);
             }
-            setLoading(false);
         };
         load();
     }, [authChecked, user, router]);
+
+    useEffect(() => {
+        if (!user?.id) return;
+        const handleSyncComplete = () => {
+            try {
+                setAssessments(getAssessments(user.id));
+                setSyncError("");
+            } catch (error) {
+                setSyncError(error.message);
+            }
+        };
+        window.addEventListener("assessment-sync-complete", handleSyncComplete);
+        return () =>
+            window.removeEventListener("assessment-sync-complete", handleSyncComplete);
+    }, [user?.id]);
 
     // Get patient MUAC data by NIROG ID
     const patientMuacData = useMemo(() => {
@@ -366,6 +390,11 @@ export default function ChartsPage() {
             >
                 <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
                     <div className="space-y-6">
+                        {syncError && (
+                            <p role="alert" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                                {syncError}
+                            </p>
+                        )}
                         {/* Header */}
                         <header className="glass rounded-3xl px-4 py-3">
                             <div className="flex items-center justify-between">

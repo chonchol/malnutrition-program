@@ -2,6 +2,8 @@
 
 import AdminSidebar from "@/components/AdminSidebar";
 import { useSession } from "@/store/useSession";
+import { loadAssessments } from "@/lib/assessmentSync";
+import { getAssessments } from "@/lib/offlineVault";
 import { format, parseISO } from "date-fns";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,6 +15,7 @@ export default function PatientHistoryPage() {
   const { user, fetchUser, logout } = useSession();
   const [assessments, setAssessments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [syncError, setSyncError] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [openIndex, setOpenIndex] = useState(null);
@@ -38,27 +41,48 @@ export default function PatientHistoryPage() {
         setLoading(false);
         return;
       }
-      // Try nirogId first
-      const res = await fetch(
-        `/api/patients/history?nirogId=${encodeURIComponent(id)}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setAssessments(data.assessments || []);
-      } else {
-        // Try _id fallback
-        const res2 = await fetch(
-          `/api/patients/history?id=${encodeURIComponent(id)}`
+      setSyncError("");
+      try {
+        const result = await loadAssessments(user.id);
+        setAssessments(
+          result.assessments.filter(
+            (assessment) =>
+              assessment.nirogId === id ||
+              String(assessment._id) === String(id)
+          )
         );
-        if (res2.ok) {
-          const data2 = await res2.json();
-          setAssessments(data2.assessments || []);
+        if (result.syncError) {
+          setSyncError(`Showing saved device data; sync failed: ${result.syncError.message}`);
         }
+      } catch (error) {
+        setSyncError(error.message);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
     load();
   }, [authChecked, user, router, id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const handleSyncComplete = () => {
+      try {
+        setAssessments(
+          getAssessments(user.id).filter(
+            (assessment) =>
+              assessment.nirogId === id ||
+              String(assessment._id) === String(id)
+          )
+        );
+        setSyncError("");
+      } catch (error) {
+        setSyncError(error.message);
+      }
+    };
+    window.addEventListener("assessment-sync-complete", handleSyncComplete);
+    return () =>
+      window.removeEventListener("assessment-sync-complete", handleSyncComplete);
+  }, [user?.id, id]);
 
   if (authChecked && user && user.role !== "admin") {
     return null;
@@ -95,6 +119,11 @@ export default function PatientHistoryPage() {
             </header>
 
             <div className="glass overflow-hidden rounded-3xl">
+              {syncError && (
+                <p role="alert" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                  {syncError}
+                </p>
+              )}
               {loading ? (
                 <div className="flex items-center justify-center py-12">
                   <p className="text-slate-600 dark:text-slate-400">

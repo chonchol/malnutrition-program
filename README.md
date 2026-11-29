@@ -45,9 +45,21 @@ A comprehensive web application for managing malnutrition and Mental Health prog
 
 ### 🔄 Offline Support
 
-- Offline data queue for synchronization
-- Automatic data syncing when online
-- Reliable data persistence
+- Installable PWA with cached app pages and static assets
+- Assessment forms, saved assessments, history, charts, reports, and Excel export work from device storage
+- Local assessment data and drafts are encrypted in IndexedDB using the account password
+- Pending assessments sync in the background while the app is open and connectivity returns; sync requests are idempotent
+- Devices download all assessment records the signed-in account is permitted to see
+
+#### Offline setup and limitations
+
+- Deploy over HTTPS (or use `localhost` during development), open the app online, sign in, and let the initial assessment sync finish before relying on offline access.
+- Offline sign-in uses the same account email and password. Passwords and session tokens are not stored in the offline vault.
+- Install the PWA from the browser for field use. Browsers can still clear or evict local storage; device/browser data loss also removes unsynced entries.
+- Sync currently treats assessments as append-only records. AI chat, account creation, and other server-only functions still require connectivity.
+- Offline role permissions come from the last successful sign-in; account or role changes cannot reach a disconnected device until it reconnects.
+- Before upgrading from a version that used the old unencrypted global offline queue, sync those pending entries while still online. The new encrypted vault deliberately does not claim unattributed legacy entries for a user.
+- Local data is encrypted at rest in browser storage, but this does not replace device encryption, screen lock, access controls, or an approved clinical-data security review.
 
 ### 🤖 AI Assistant
 
@@ -147,7 +159,8 @@ pnpm dev
 ├── lib/                 # Utility libraries
 │   ├── auth.js          # Authentication utilities
 │   ├── db.js            # Database connection
-│   └── offlineQueue.js  # Offline data management
+│   ├── offlineVault.js  # Encrypted local assessment store
+│   └── assessmentSync.js # Assessment upload/download sync
 ├── models/              # Database models
 ├── public/              # Static assets
 └── store/               # State management
@@ -167,6 +180,7 @@ pnpm dev
 - `POST /api/patients` - Create new patient
 - `GET /api/patients/search` - Search patients
 - `POST /api/patients/bulk` - Bulk operations
+- `GET /api/patients/sync` - Incremental, permission-scoped assessment download
 - `GET /api/patients/export` - Export patient data
 - `GET /api/patients/[id]/history` - Get patient history
 
