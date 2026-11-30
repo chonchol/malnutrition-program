@@ -8,6 +8,7 @@ import {
     Plus,
     TrendingUp,
     UserPlus,
+    Users,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -18,7 +19,8 @@ const links = [
     { href: "/dashboard/charts", label: "Analytics", icon: TrendingUp },
     { href: "/patients/new", label: "New assessment", icon: Plus },
     { href: "/dashboard/chat", label: "AI Assistant", icon: MessageCircle },
-    { href: "/dashboard/users", label: "Field users", icon: UserPlus, adminOnly: true },
+    { href: "/dashboard/users", label: "Field users", icon: UserPlus, adminOnly: true, exact: true },
+    { href: "/dashboard/users/report", label: "User report", icon: Users, adminOnly: true },
 ];
 
 export default function AdminSidebar({ collapsed, onLogout, isAdmin = false }) {
@@ -50,8 +52,9 @@ export default function AdminSidebar({ collapsed, onLogout, isAdmin = false }) {
 
             <nav className="flex-1 space-y-2 p-4">
                 {visibleLinks.map((link) => {
-                    const active =
-                        pathname === link.href || pathname.startsWith(link.href + "/");
+                    const active = link.exact
+                        ? pathname === link.href
+                        : pathname === link.href || pathname.startsWith(link.href + "/");
                     const Icon = link.icon;
                     return (
                         <Link

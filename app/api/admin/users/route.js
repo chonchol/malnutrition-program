@@ -1,16 +1,120 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { getUserFromRequest, hashPassword } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/db";
 import User from "@/models/User";
 
+async function requireAdmin() {
+  try {
+    const currentUser = await getUserFromRequest();
+    if (!currentUser) {
+      return {
+        error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+      };
+    }
+    if (currentUser.role !== "admin") {
+      return {
+        error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+      };
+    }
+    return { currentUser };
+  } catch (error) {
+    console.error("Unable to authorize admin request:", error);
+    return {
+      error: NextResponse.json({ error: "Server error" }, { status: 500 }),
+    };
+  }
+}
+
+export async function GET() {
+  const { error } = await requireAdmin();
+  if (error) return error;
+
+  try {
+    await connectToDatabase();
+    const users = await User.find()
+      .select("_id name email role isActive createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return NextResponse.json({
+      users: users.map((user) => ({
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive !== false,
+        createdAt: user.createdAt,
+      })),
+    });
+  } catch (error) {
+    console.error("Unable to load users:", error);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req) {
+  const { error, currentUser } = await requireAdmin();
+  if (error) return error;
+
+  let body;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    typeof body.id !== "string" ||
+    !mongoose.isValidObjectId(body.id) ||
+    typeof body.isActive !== "boolean"
+  ) {
+    return NextResponse.json(
+      { error: "Invalid user status request" },
+      { status: 400 }
+    );
+  }
+  if (body.id === currentUser.id && !body.isActive) {
+    return NextResponse.json(
+      { error: "You cannot deactivate your own account" },
+      { status: 400 }
+    );
+  }
+
+  try {
+    await connectToDatabase();
+    const user = await User.findByIdAndUpdate(
+      body.id,
+      { isActive: body.isActive },
+      { new: true, runValidators: true }
+    ).select("_id name email role isActive createdAt");
+
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      user: {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive !== false,
+        createdAt: user.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error("Unable to update user status:", error);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
+}
+
 export async function POST(req) {
-  const currentUser = await getUserFromRequest();
-  if (!currentUser) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (currentUser.role !== "admin") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const { error } = await requireAdmin();
+  if (error) return error;
 
   let body;
   try {

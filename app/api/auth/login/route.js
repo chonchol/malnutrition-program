@@ -15,6 +15,9 @@ export async function POST(req) {
     if (!user) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
+    if (user.isActive === false) {
+      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    }
     const valid = await verifyPassword(password, user.password);
     if (!valid) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
