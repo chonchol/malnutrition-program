@@ -1,6 +1,7 @@
 "use client";
 
 import AdminSidebar from "@/components/AdminSidebar";
+import { useSidebarState } from "@/components/useSidebarState";
 import { useSession } from "@/store/useSession";
 import { loadAssessments } from "@/lib/assessmentSync";
 import { getAssessments } from "@/lib/offlineVault";
@@ -17,7 +18,7 @@ export default function PatientHistoryPage() {
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useSidebarState();
   const [openIndex, setOpenIndex] = useState(null);
 
   useEffect(() => {
@@ -91,7 +92,8 @@ export default function PatientHistoryPage() {
   return (
     <main className="min-h-screen">
       <AdminSidebar
-        collapsed={sidebarCollapsed}
+        hidden={sidebarHidden}
+        onToggle={() => setSidebarHidden((hidden) => !hidden)}
         isAdmin={user?.role === "admin"}
         onLogout={async () => {
           await logout();
@@ -100,7 +102,7 @@ export default function PatientHistoryPage() {
       />
 
       <div
-        className={`transition-all duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+        className={`transition-[margin] duration-200 ${sidebarHidden ? "lg:ml-0" : "lg:ml-64"}`}
       >
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
           <div className="space-y-6">

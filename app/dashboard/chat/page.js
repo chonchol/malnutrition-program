@@ -1,8 +1,9 @@
 "use client";
 
 import AdminSidebar from "@/components/AdminSidebar";
+import { useSidebarState } from "@/components/useSidebarState";
 import { useSession } from "@/store/useSession";
-import { Bot, ChevronLeft, ChevronRight, Send, User } from "lucide-react";
+import { Bot, Send, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -13,7 +14,7 @@ export default function ChatPage() {
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [authChecked, setAuthChecked] = useState(false);
-    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+    const [sidebarHidden, setSidebarHidden] = useSidebarState();
 
     useEffect(() => {
         const init = async () => {
@@ -102,7 +103,8 @@ export default function ChatPage() {
     return (
         <main className="min-h-screen">
             <AdminSidebar
-                collapsed={sidebarCollapsed}
+                hidden={sidebarHidden}
+                onToggle={() => setSidebarHidden((hidden) => !hidden)}
                 isAdmin={user?.role === "admin"}
                 onLogout={async () => {
                     await logout();
@@ -111,25 +113,12 @@ export default function ChatPage() {
             />
 
             <div
-                className={`transition-all duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+                className={`transition-[margin] duration-200 ${sidebarHidden ? "lg:ml-0" : "lg:ml-64"}`}
             >
                 <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
                     <header className="glass rounded-3xl px-4 py-3">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => setSidebarCollapsed((v) => !v)}
-                                    className="rounded-2xl border border-slate-200 bg-white/70 p-2 text-slate-700 hover:border-emerald-400 hover:text-emerald-600 lg:inline-flex dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
-                                    aria-label="Toggle sidebar"
-                                    title="Toggle sidebar"
-                                >
-                                    {sidebarCollapsed ? (
-                                        <ChevronRight size={20} />
-                                    ) : (
-                                        <ChevronLeft size={20} />
-                                    )}
-                                </button>
                                 <div>
                                     <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-emerald-600">
                                         AI Assistant
@@ -250,7 +239,7 @@ export default function ChatPage() {
                                         className="px-6 py-4 bg-emerald-600 text-white rounded-2xl hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium"
                                     >
                                         <Send className="w-5 h-5" />
-                                        {!sidebarCollapsed && <span>Send</span>}
+                                        <span>Send</span>
                                     </button>
                                 </div>
                             </div>

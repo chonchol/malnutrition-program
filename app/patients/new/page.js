@@ -28,6 +28,7 @@ import { syncAssessments } from "@/lib/assessmentSync";
 import { mentalHealthQuestions, responseOptions } from "@/lib/questions";
 import { useSession } from "@/store/useSession";
 import { getTodayDate } from "@/utils/getTodayDate";
+import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -46,7 +47,7 @@ const nutritionalSupplements = [
 
 export default function NewPatientPage() {
   const router = useRouter();
-  const { user, fetchUser, loading: authLoading } = useSession();
+  const { user, fetchUser, logout, loading: authLoading } = useSession();
   const [authChecked, setAuthChecked] = useState(false);
   const [draftCandidate, setDraftCandidate] = useState(null);
   const [draftOwnerReady, setDraftOwnerReady] = useState(null);
@@ -799,23 +800,37 @@ export default function NewPatientPage() {
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${isOnline ? "bg-emerald-500" : "bg-amber-400"
-                  }`}
-              />
-              {isOnline ? "Online" : "Offline mode"}
-              {queuedCount > 0 && (
-                <span className="ml-2 rounded-full bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">
-                  {queuedCount} queued
-                </span>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <span
+                  className={`h-2.5 w-2.5 rounded-full ${isOnline ? "bg-emerald-500" : "bg-amber-400"
+                    }`}
+                />
+                {isOnline ? "Online" : "Offline mode"}
+                {queuedCount > 0 && (
+                  <span className="ml-2 rounded-full bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">
+                    {queuedCount} queued
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={syncQueue}
+                  className="ml-3 rounded-full border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:text-slate-200"
+                  disabled={syncing}
+                >
+                  Sync now
+                </button>
+              </div>
               <button
-                onClick={syncQueue}
-                className="ml-3 rounded-full border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:text-slate-200"
-                disabled={syncing}
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  router.push("/auth/login");
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-rose-400 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:text-rose-400"
               >
-                Sync now
+                <LogOut size={16} />
+                Logout
               </button>
             </div>
           </div>

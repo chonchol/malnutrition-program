@@ -1,6 +1,7 @@
 "use client";
 
 import AdminSidebar from "@/components/AdminSidebar";
+import { useSidebarState } from "@/components/useSidebarState";
 import StatCard from "@/components/StatCard";
 import { useSession } from "@/store/useSession";
 import { useTheme } from "@/components/ThemeProvider";
@@ -16,7 +17,7 @@ import {
   Tooltip,
 } from "chart.js";
 import { format } from "date-fns";
-import { ChevronLeft, ChevronRight, Download, Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -53,7 +54,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useSidebarState();
 
   useEffect(() => {
     const init = async () => {
@@ -170,7 +171,8 @@ export default function DashboardPage() {
   return (
     <main className="min-h-screen">
       <AdminSidebar
-        collapsed={sidebarCollapsed}
+        hidden={sidebarHidden}
+        onToggle={() => setSidebarHidden((hidden) => !hidden)}
         isAdmin={user?.role === "admin"}
         onLogout={async () => {
           await logout();
@@ -186,7 +188,7 @@ export default function DashboardPage() {
           </div>
         </div>
       ) : (<div
-        className={`transition-all duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+        className={`transition-[margin] duration-200 ${sidebarHidden ? "lg:ml-0" : "lg:ml-64"}`}
       >
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
           <div className="space-y-6">
@@ -194,19 +196,6 @@ export default function DashboardPage() {
             <header className="glass rounded-3xl px-4 py-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSidebarCollapsed((v) => !v)}
-                    className="rounded-2xl border border-slate-200 bg-white/70 p-2 text-slate-700 hover:border-emerald-400 hover:text-emerald-600 lg:inline-flex dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
-                    aria-label="Toggle sidebar"
-                    title="Toggle sidebar"
-                  >
-                    {sidebarCollapsed ? (
-                      <ChevronRight size={20} />
-                    ) : (
-                      <ChevronLeft size={20} />
-                    )}
-                  </button>
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-emerald-600">
                       Admin dashboard

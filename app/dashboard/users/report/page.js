@@ -1,6 +1,7 @@
 "use client";
 
 import AdminSidebar from "@/components/AdminSidebar";
+import { useSidebarState } from "@/components/useSidebarState";
 import { useSession } from "@/store/useSession";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -14,7 +15,7 @@ export default function UserReportPage() {
   const [actionError, setActionError] = useState("");
   const [updatingUserId, setUpdatingUserId] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
-  const sidebarCollapsed = false;
+  const [sidebarHidden, setSidebarHidden] = useSidebarState();
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -95,7 +96,8 @@ export default function UserReportPage() {
   return (
     <main className="min-h-screen">
       <AdminSidebar
-        collapsed={sidebarCollapsed}
+        hidden={sidebarHidden}
+        onToggle={() => setSidebarHidden((hidden) => !hidden)}
         isAdmin={user.role === "admin"}
         onLogout={async () => {
           await logout();
@@ -103,7 +105,7 @@ export default function UserReportPage() {
         }}
       />
       <div
-        className={`transition-all duration-200 ${sidebarCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
+        className={`transition-[margin] duration-200 ${sidebarHidden ? "lg:ml-0" : "lg:ml-64"}`}
       >
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-10">
           <header className="glass rounded-3xl px-6 py-5">
