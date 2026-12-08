@@ -51,6 +51,7 @@ export async function GET(req) {
                     gender: assessment.gender,
                     address: assessment.address,
                     schoolStatus: assessment.schoolStatus,
+                    schoolNotAttendingReason: assessment.schoolNotAttendingReason,
                     campStayYears: assessment.campStayYears,
                     livesWithParents: assessment.livesWithParents,
                     familySize: assessment.familySize,

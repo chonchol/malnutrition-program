@@ -75,6 +75,15 @@ const barLabelsPlugin = {
 
 ChartJS.register(barLabelsPlugin);
 
+const getAssessmentDate = (assessment) => {
+    for (const value of [assessment.date, assessment.createdAt]) {
+        if (!value) continue;
+        const date = new Date(value);
+        if (!Number.isNaN(date.getTime())) return date;
+    }
+    return null;
+};
+
 export default function ChartsPage() {
     const router = useRouter();
     const { user, fetchUser, logout } = useSession();
@@ -85,9 +94,13 @@ export default function ChartsPage() {
     const [authChecked, setAuthChecked] = useState(false);
     const [sidebarHidden, setSidebarHidden] = useSidebarState();
 
-    // MUAC chart states
+    // Individual patient tracking filters
     const [nirogId, setNirogId] = useState("");
     const [nirogIdInput, setNirogIdInput] = useState("");
+    const [fromDateInput, setFromDateInput] = useState("");
+    const [toDateInput, setToDateInput] = useState("");
+    const [appliedFromDate, setAppliedFromDate] = useState("");
+    const [appliedToDate, setAppliedToDate] = useState("");
     const [nirogError, setNirogError] = useState("");
 
     useEffect(() => {
@@ -141,44 +154,180 @@ export default function ChartsPage() {
             window.removeEventListener("assessment-sync-complete", handleSyncComplete);
     }, [user?.id]);
 
-    // Get patient MUAC data by NIROG ID
-    const patientMuacData = useMemo(() => {
-        if (!nirogId) return null;
-        const patientAssessments = assessments.filter((a) => a.nirogId === nirogId);
-        return patientAssessments.length > 0 ? patientAssessments : null;
+    const patientAssessments = useMemo(() => {
+        if (!nirogId) return [];
+        return assessments
+            .filter((assessment) => assessment.nirogId === nirogId)
+            .sort(
+                (a, b) =>
+                    (getAssessmentDate(b)?.getTime() || 0) -
+                    (getAssessmentDate(a)?.getTime() || 0)
+            );
     }, [nirogId, assessments]);
 
-    const nirogNotFoundMessage =
-        nirogId && patientMuacData === null
-            ? "No assessments found for this NIROG ID"
-            : "";
+    const filteredPatientAssessments = useMemo(() => {
+        return patientAssessments
+            .filter((assessment) => {
+                const date = getAssessmentDate(assessment);
+                if (!date) return false;
+                const dateKey = format(date, "yyyy-MM-dd");
+                return (
+                    (!appliedFromDate || dateKey >= appliedFromDate) &&
+                    (!appliedToDate || dateKey <= appliedToDate)
+                );
+            })
+            .sort(
+                (a, b) =>
+                    (getAssessmentDate(a)?.getTime() || 0) -
+                    (getAssessmentDate(b)?.getTime() || 0)
+            );
+    }, [patientAssessments, appliedFromDate, appliedToDate]);
 
-    // Chart 1: Individual Patient MUAC Tracking
-    const muacChartData = useMemo(() => {
-        if (!patientMuacData) return null;
-        const sortedData = [...patientMuacData].sort(
-            (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
-        );
-        return {
-            labels: sortedData.map((a) =>
-                format(new Date(a.createdAt), "dd MMM yyyy")
-            ),
-            datasets: [
+    const latestPatientAssessment = patientAssessments[0] || null;
+    const patientAge = latestPatientAssessment?.age;
+    const hasPatientAge =
+        patientAge !== null &&
+        patientAge !== undefined &&
+        patientAge !== "" &&
+        Number.isFinite(Number(patientAge));
+    const isChildPatient = hasPatientAge && Number(patientAge) <= 5;
+
+    const nirogNotFoundMessage = nirogId
+        ? patientAssessments.length === 0
+            ? "No assessments found for this NIROG ID"
+            : filteredPatientAssessments.length === 0
+                ? "No assessments found in the selected date range"
+                : !hasPatientAge
+                    ? "Patient age is unavailable, so tracking metrics cannot be selected"
+                    : ""
+        : "";
+
+    // Chart 1: Individual Patient Growth Tracking
+    const patientTrackingChartData = useMemo(() => {
+        if (!nirogId || !hasPatientAge || filteredPatientAssessments.length === 0) {
+            return null;
+        }
+        const metrics = isChildPatient
+            ? [
+                { key: "heightCm", label: "Height (cm)", color: "#059669" },
+                { key: "weightKg", label: "Weight (kg)", color: "#2563eb" },
+                { key: "muacCm", label: "MUAC (cm)", color: "#f59e0b" },
                 {
-                    label: "MUAC (cm)",
-                    data: sortedData.map((a) => a.muacCm || 0),
-                    borderColor: "#059669",
-                    backgroundColor: "rgba(5, 150, 105, 0.1)",
+                    key: "weightForHeightZScore",
+                    label: "WHZ (Z-score)",
+                    color: "#db2777",
+                },
+            ]
+            : [
+                { key: "heightCm", label: "Height (cm)", color: "#059669" },
+                { key: "weightKg", label: "Weight (kg)", color: "#2563eb" },
+                { key: "bmi", label: "BMI (kg/m2)", color: "#f59e0b" },
+                { key: "bmiZScore", label: "BAZ (Z-score)", color: "#db2777" },
+            ];
+        return {
+            labels: filteredPatientAssessments.map((assessment) =>
+                format(getAssessmentDate(assessment), "dd MMM yyyy")
+            ),
+            datasets: metrics.map((metric, index) => ({
+                    label: metric.label,
+                    data: filteredPatientAssessments.map((assessment) => {
+                        const value = assessment[metric.key];
+                        return value === null ||
+                            value === undefined ||
+                            value === "" ||
+                            !Number.isFinite(Number(value))
+                            ? null
+                            : Number(value);
+                    }),
+                    yAxisID: `metric${index}`,
+                    borderColor: metric.color,
+                    backgroundColor: `${metric.color}22`,
                     tension: 0.3,
-                    fill: true,
+                    fill: false,
                     pointRadius: 5,
-                    pointBackgroundColor: "#059669",
+                    pointBackgroundColor: metric.color,
                     pointBorderColor: "#fff",
                     pointBorderWidth: 2,
-                },
-            ],
+                })),
         };
-    }, [patientMuacData]);
+    }, [
+        nirogId,
+        hasPatientAge,
+        isChildPatient,
+        filteredPatientAssessments,
+    ]);
+
+    const patientTrackingChartOptions = useMemo(() => {
+        const textColor = theme === "dark" ? "#cbd5e1" : "#334155";
+        const gridColor =
+            theme === "dark" ? "rgba(148, 163, 184, 0.2)" : "rgba(0, 0, 0, 0.05)";
+        const metrics = isChildPatient
+            ? [
+                { label: "Height (cm)", color: "#059669" },
+                { label: "Weight (kg)", color: "#2563eb" },
+                { label: "MUAC (cm)", color: "#f59e0b" },
+                { label: "WHZ (Z-score)", color: "#db2777" },
+            ]
+            : [
+                { label: "Height (cm)", color: "#059669" },
+                { label: "Weight (kg)", color: "#2563eb" },
+                { label: "BMI (kg/m2)", color: "#f59e0b" },
+                { label: "BAZ (Z-score)", color: "#db2777" },
+            ];
+        const scales = metrics.reduce((result, metric, index) => {
+            result[`metric${index}`] = {
+                type: "linear",
+                position: index % 2 === 0 ? "left" : "right",
+                display: true,
+                grid: {
+                    drawOnChartArea: index === 0,
+                    color: gridColor,
+                },
+                ticks: { color: metric.color },
+                title: {
+                    display: true,
+                    text: metric.label,
+                    color: metric.color,
+                },
+            };
+            return result;
+        }, {});
+        scales.x = {
+            grid: { display: false },
+            ticks: { color: textColor },
+        };
+        return {
+            responsive: true,
+            maintainAspectRatio: true,
+            color: textColor,
+            scales,
+            plugins: {
+                legend: {
+                    position: "top",
+                    labels: {
+                        color: textColor,
+                        font: { size: 12 },
+                        padding: 15,
+                    },
+                    onClick: (event, legendItem, legend) => {
+                        const index = legendItem.datasetIndex;
+                        const chart = legend.chart;
+                        chart.setDatasetVisibility(
+                            index,
+                            !chart.isDatasetVisible(index)
+                        );
+                        chart.update();
+                    },
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (context) =>
+                            `${context.dataset.label}: ${context.parsed.y}`,
+                    },
+                },
+            },
+        };
+    }, [isChildPatient, theme]);
 
     // Chart 2: School Attendance (attending vs not_attending) as percentage
     const chartOptions = useMemo(
@@ -359,12 +508,23 @@ export default function ChartsPage() {
             setNirogError("Please enter a NIROG ID");
             return;
         }
-        setNirogId(nirogIdInput);
+        if (fromDateInput && toDateInput && fromDateInput > toDateInput) {
+            setNirogError("From date must be on or before To date");
+            return;
+        }
+        setNirogError("");
+        setNirogId(nirogIdInput.trim());
+        setAppliedFromDate(fromDateInput);
+        setAppliedToDate(toDateInput);
     };
 
     const handleClearNirogId = () => {
         setNirogId("");
         setNirogIdInput("");
+        setFromDateInput("");
+        setToDateInput("");
+        setAppliedFromDate("");
+        setAppliedToDate("");
         setNirogError("");
     };
 
@@ -449,30 +609,52 @@ export default function ChartsPage() {
                             </div>
                         </div>
 
-                        {/* Chart 1: MUAC Tracking */}
+                        {/* Chart 1: Individual Patient Tracking */}
                         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm mb-6 dark:border-slate-700 dark:bg-slate-900">
                             <h2 className="text-xl font-bold text-slate-900 mb-4 dark:text-slate-100">
-                                Individual Patient MUAC Tracking
+                                Individual Patient Growth Tracking
                             </h2>
-                            <div className="flex gap-2 mb-6">
-                                <input
-                                    type="text"
-                                    placeholder="Enter NIROG ID"
-                                    value={nirogIdInput}
-                                    onChange={(e) => setNirogIdInput(e.target.value)}
-                                    onKeyPress={(e) => e.key === "Enter" && handleSearchNirogId()}
-                                    className="flex-1 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-emerald-900/40"
-                                />
+                            <div className="grid gap-3 mb-6 md:grid-cols-[2fr_1fr_1fr_auto_auto]">
+                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                                    Patient / NIROG ID
+                                    <input
+                                        type="text"
+                                        placeholder="Enter NIROG ID"
+                                        value={nirogIdInput}
+                                        onChange={(e) => setNirogIdInput(e.target.value)}
+                                        onKeyDown={(e) => e.key === "Enter" && handleSearchNirogId()}
+                                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-emerald-900/40"
+                                    />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                                    From date
+                                    <input
+                                        type="date"
+                                        value={fromDateInput}
+                                        onChange={(e) => setFromDateInput(e.target.value)}
+                                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-emerald-900/40"
+                                    />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                                    To date
+                                    <input
+                                        type="date"
+                                        value={toDateInput}
+                                        onChange={(e) => setToDateInput(e.target.value)}
+                                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-emerald-900/40"
+                                    />
+                                </label>
                                 <button
                                     onClick={handleSearchNirogId}
-                                    className="rounded-lg bg-emerald-600 px-6 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition"
+                                    className="self-end rounded-lg bg-emerald-600 px-6 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition"
                                 >
                                     Search
                                 </button>
                                 {nirogId && (
                                     <button
                                         onClick={handleClearNirogId}
-                                        className="rounded-lg bg-slate-100 p-2 hover:bg-slate-200 transition dark:bg-slate-800 dark:hover:bg-slate-700"
+                                        aria-label="Clear patient and date filters"
+                                        className="self-end rounded-lg bg-slate-100 p-2 hover:bg-slate-200 transition dark:bg-slate-800 dark:hover:bg-slate-700"
                                     >
                                         <X size={20} className="text-slate-600 dark:text-slate-300" />
                                     </button>
@@ -483,24 +665,32 @@ export default function ChartsPage() {
                                     {nirogError || nirogNotFoundMessage}
                                 </div>
                             )}
-                            {muacChartData && patientMuacData && (
+                            {patientTrackingChartData && filteredPatientAssessments.length > 0 && (
                                 <div>
                                     <div className="mb-4 p-4 bg-emerald-50 rounded-lg border border-emerald-200 dark:border-emerald-800 dark:bg-emerald-950/40">
                                         <p className="text-sm text-emerald-900 dark:text-emerald-200">
                                             <span className="font-semibold">Patient:</span>{" "}
-                                            {patientMuacData[0]?.patientName} |
+                                            {latestPatientAssessment?.patientName} |
                                             <span className="font-semibold ml-3">NIROG ID:</span>{" "}
                                             {nirogId} |
                                             <span className="font-semibold ml-3">Age:</span>{" "}
-                                            {patientMuacData[0]?.age} |
+                                            {patientAge} years |
+                                            <span className="font-semibold ml-3">Metrics:</span>{" "}
+                                            {isChildPatient ? "Child (5 years or younger)" : "Over 5 years"} |
                                             <span className="font-semibold ml-3">Gender:</span>{" "}
-                                            {patientMuacData[0]?.gender} |
+                                            {latestPatientAssessment?.gender} |
                                             <span className="font-semibold ml-3">Total Visits:</span>{" "}
-                                            {patientMuacData.length}
+                                            {filteredPatientAssessments.length}
                                         </p>
                                     </div>
-                                    <div style={{ height: "300px", position: "relative" }}>
-                                        <Line data={muacChartData} options={chartOptions} />
+                                    <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+                                        Click a metric in the legend to show or hide its line.
+                                    </p>
+                                    <div style={{ height: "380px", position: "relative" }}>
+                                        <Line
+                                            data={patientTrackingChartData}
+                                            options={patientTrackingChartOptions}
+                                        />
                                     </div>
                                 </div>
                             )}

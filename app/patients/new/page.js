@@ -5,6 +5,7 @@ import PlanRow from "@/components/PlanRow";
 import RadioPill from "@/components/RadioPill";
 import StepHeader from "@/components/StepHeader";
 import camps from "@/data/camps.json";
+import { syncAssessments } from "@/lib/assessmentSync";
 import {
   calculateBMI,
   calculateBMIZScore,
@@ -15,8 +16,8 @@ import {
   getPregnancyMuacStatus,
 } from "@/lib/baz";
 import {
-  completeAssessmentSync,
   clearAssessmentDraft,
+  completeAssessmentSync,
   createAssessmentClientId,
   getAssessmentByNirogId,
   getAssessmentDraft,
@@ -24,7 +25,6 @@ import {
   queueAssessment,
   saveAssessmentDraft,
 } from "@/lib/offlineQueue";
-import { syncAssessments } from "@/lib/assessmentSync";
 import { mentalHealthQuestions, responseOptions } from "@/lib/questions";
 import { useSession } from "@/store/useSession";
 import { getTodayDate } from "@/utils/getTodayDate";
@@ -69,6 +69,7 @@ export default function NewPatientPage() {
       gender: "",
       address: "",
       schoolStatus: "",
+      schoolNotAttendingReason: "",
       campStayYears: "",
       livesWithParents: "",
       familySize: "",
@@ -101,6 +102,7 @@ export default function NewPatientPage() {
     gender: "",
     address: "",
     schoolStatus: "",
+    schoolNotAttendingReason: "",
     campStayYears: "",
     livesWithParents: "",
     familySize: "",
@@ -200,6 +202,12 @@ export default function NewPatientPage() {
     } else if (currentStep === 2) {
       if (!form.schoolStatus)
         newErrors.schoolStatus = "School status is required";
+      if (
+        form.schoolStatus === "not_attending" &&
+        !form.schoolNotAttendingReason
+      )
+        newErrors.schoolNotAttendingReason =
+          "Please select the main reason the child is not attending school";
       if (!form.campStayYears)
         newErrors.campStayYears = "Duration of stay is required";
       if (!form.livesWithParents)
@@ -256,6 +264,18 @@ export default function NewPatientPage() {
     if (value) {
       clearFieldError(fieldName);
     }
+  };
+
+  const handleSchoolStatusChange = (value) => {
+    setForm((prev) => ({
+      ...prev,
+      schoolStatus: value,
+      ...(value === "attending" ? { schoolNotAttendingReason: "" } : {}),
+    }));
+    if (value === "attending") {
+      clearFieldError("schoolNotAttendingReason");
+    }
+    handleFormChange("schoolStatus", value);
   };
 
   const handleResponseChange = (key, value) => {
@@ -357,6 +377,10 @@ export default function NewPatientPage() {
           gender: previous.gender || prev.gender,
           address: previous.address || prev.address,
           schoolStatus: previous.schoolStatus || prev.schoolStatus,
+          schoolNotAttendingReason:
+            previous.schoolStatus === "not_attending"
+              ? previous.schoolNotAttendingReason || ""
+              : "",
           campStayYears: previous.campStayYears?.toString() || prev.campStayYears,
           livesWithParents: previous.livesWithParents || prev.livesWithParents,
           familySize: previous.familySize?.toString() || prev.familySize,
@@ -481,6 +505,68 @@ export default function NewPatientPage() {
       : form.bilateralOedema === "true",
     ageMonths: ageInMonths,
   });
+  const malnutritionResult = (() => {
+    if (ageInMonths === null) {
+      return {
+        message: "Enter age to determine the appropriate nutrition result.",
+        items: [],
+      };
+    }
+    if (ageInMonths < 0 || ageInMonths > 60) {
+      return {
+        message: "Not applicable for patients older than 5 years.",
+        items: [],
+      };
+    }
+
+    const whzCategory = Number.isFinite(whzScore)
+      ? whzScore < -3
+        ? "SAM"
+        : whzScore < -2
+          ? "MAM"
+          : "Normal"
+      : null;
+    const muac = Number(form.muacCm);
+    const hasMuac =
+      form.muacCm !== "" && Number.isFinite(muac) && muac > 0;
+    const muacApplies = ageInMonths >= 6 && ageInMonths <= 59;
+    const muacCategory = muacApplies && hasMuac
+      ? muac < 11.5
+        ? "SAM"
+        : muac < 12.5
+          ? "MAM"
+          : "Normal"
+      : null;
+    const categoryLabels = {
+      SAM: "Severe Acute Malnutrition (SAM)",
+      MAM: "Moderate Acute Malnutrition (MAM)",
+      Normal: "Normal",
+    };
+    const results = [
+      {
+        category: whzCategory || "N/A",
+        label: whzCategory
+          ? `${categoryLabels[whzCategory]} by WHZ`
+          : "WHZ: N/A (not calculable)",
+      },
+      {
+        category: muacCategory || "N/A",
+        label: muacCategory
+          ? `${categoryLabels[muacCategory]} by MUAC`
+          : `MUAC: N/A (${muacApplies ? "not available" : "not applicable for age"})`,
+      },
+    ];
+
+    if (form.bilateralOedema === "true") {
+      results.unshift({
+        category: "SAM",
+        label:
+          "Severe Acute Malnutrition (SAM) by oedema",
+      });
+    }
+
+    return { message: null, items: results };
+  })();
   const pregnancyMuacStatus = getPregnancyMuacStatus({
     isPregnant: showPregnancyMuac,
     muacCm: form.muacCm,
@@ -617,6 +703,11 @@ export default function NewPatientPage() {
     const payload = {
       clientId: createAssessmentClientId(),
       ...form,
+      schoolNotAttendingReason:
+        form.schoolStatus === "not_attending" &&
+        form.schoolNotAttendingReason
+          ? form.schoolNotAttendingReason
+          : undefined,
       date: form.date ? new Date(form.date) : new Date(),
       age: Number(form.age),
       campStayYears: form.campStayYears
@@ -678,10 +769,10 @@ export default function NewPatientPage() {
         }
         const validationDetails = Array.isArray(error?.details)
           ? error.details
-              .map((detail) =>
-                [detail.field, detail.message].filter(Boolean).join(": ")
-              )
-              .join("; ")
+            .map((detail) =>
+              [detail.field, detail.message].filter(Boolean).join(": ")
+            )
+            .join("; ")
           : "";
         throw new Error(
           [error?.error || "Unable to save assessment.", validationDetails]
@@ -1237,10 +1328,7 @@ export default function NewPatientPage() {
                         label="Attending School"
                         value="attending"
                         checked={form.schoolStatus === "attending"}
-                        onChange={(value) => {
-                          setForm((prev) => ({ ...prev, schoolStatus: value }));
-                          handleFormChange("schoolStatus", value);
-                        }}
+                        onChange={handleSchoolStatusChange}
                         error={errors.schoolStatus}
                       />
                       <RadioPill
@@ -1248,10 +1336,7 @@ export default function NewPatientPage() {
                         label="Not attending School"
                         value="not_attending"
                         checked={form.schoolStatus === "not_attending"}
-                        onChange={(value) => {
-                          setForm((prev) => ({ ...prev, schoolStatus: value }));
-                          handleFormChange("schoolStatus", value);
-                        }}
+                        onChange={handleSchoolStatusChange}
                         error={errors.schoolStatus}
                       />
                     </div>
@@ -1259,6 +1344,69 @@ export default function NewPatientPage() {
                       <p className="mt-2 text-xs font-medium text-red-600">
                         {errors.schoolStatus}
                       </p>
+                    )}
+                    {form.schoolStatus === "not_attending" && (
+                      <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-700">
+                        <p
+                          id="school-not-attending-reason-label"
+                          className="text-sm font-semibold text-slate-800 dark:text-slate-100"
+                        >
+                          What is the main reason the child is not attending?
+                          <span className="ml-1 text-rose-600" aria-hidden="true">
+                            *
+                          </span>
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          শিশুটি স্কুলে না যাওয়ার প্রধান কারণ কী?
+                        </p>
+                        <div
+                          className="mt-2 flex flex-col items-start gap-2"
+                          role="radiogroup"
+                          aria-labelledby="school-not-attending-reason-label"
+                          aria-required="true"
+                          aria-describedby={
+                            errors.schoolNotAttendingReason
+                              ? "school-not-attending-reason-error"
+                              : undefined
+                          }
+                        >
+                          {[
+                            ["malnutrition", "Malnutrition"],
+                            ["other_illness", "Other illness"],
+                            ["school_too_far", "School too far"],
+                            ["parents_not_interested", "Parents not interested"],
+                            ["need_to_work_help_family", "Need to work/ help family"],
+                            ["early_age", "Early age (<4.5 yrs)"],
+                          ].map(([value, label]) => (
+                            <RadioPill
+                              key={value}
+                              name="schoolNotAttendingReason"
+                              label={label}
+                              value={value}
+                              checked={form.schoolNotAttendingReason === value}
+                              onChange={(selectedValue) => {
+                                setForm((prev) => ({
+                                  ...prev,
+                                  schoolNotAttendingReason: selectedValue,
+                                }));
+                                handleFormChange(
+                                  "schoolNotAttendingReason",
+                                  selectedValue
+                                );
+                              }}
+                              error={errors.schoolNotAttendingReason}
+                            />
+                          ))}
+                        </div>
+                        {errors.schoolNotAttendingReason && (
+                          <p
+                            id="school-not-attending-reason-error"
+                            className="mt-2 text-xs font-medium text-red-600"
+                          >
+                            {errors.schoolNotAttendingReason}
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -1578,6 +1726,35 @@ export default function NewPatientPage() {
                     </div>)}
                   </div>
 
+                  <div className="w-full">
+                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200 mt-1">
+                      Result:
+                    </p>
+                    <div
+                      role="status"
+                      className="mt-1 flex w-full flex-wrap gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      {malnutritionResult.message ? (
+                        <span>{malnutritionResult.message}</span>
+                      ) : (
+                        malnutritionResult.items.map((item, index) => (
+                          <span
+                            key={`${item.label}-${index}`}
+                            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${item.category === "SAM"
+                              ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+                              : item.category === "MAM"
+                                ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                                : item.category === "Normal"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+                                  : "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              }`}
+                          >
+                            {item.label}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
 
 
                   {/* <div className="w-full">
@@ -1607,11 +1784,10 @@ export default function NewPatientPage() {
                           return (
                             <div
                               key={supplement}
-                              className={`rounded-lg border p-2.5 transition-colors ${
-                                selectedSupplement
-                                  ? "border-emerald-300 bg-emerald-50/60"
-                                  : "border-slate-200 bg-white hover:border-slate-300"
-                              }`}
+                              className={`rounded-lg border p-2.5 transition-colors ${selectedSupplement
+                                ? "border-emerald-300 bg-emerald-50/60"
+                                : "border-slate-200 bg-white hover:border-slate-300"
+                                }`}
                             >
                               <label className="flex min-h-6 cursor-pointer items-start gap-2">
                                 <input

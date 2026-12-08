@@ -52,6 +52,17 @@ const AssessmentSchema = new mongoose.Schema(
       type: String,
       enum: ["attending", "not_attending"],
     },
+    schoolNotAttendingReason: {
+      type: String,
+      enum: [
+        "malnutrition",
+        "other_illness",
+        "school_too_far",
+        "parents_not_interested",
+        "need_to_work_help_family",
+        "early_age",
+      ],
+    },
     campStayYears: {
       type: Number,
       min: 0,
@@ -114,6 +125,7 @@ AssessmentSchema.index(
 
 const assessmentSchemaPaths = [
   "clientId",
+  "schoolNotAttendingReason",
   "bilateralOedema",
   "isPregnant",
   "hemoglobinGPerDl",
