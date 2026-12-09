@@ -479,14 +479,13 @@ export default function NewPatientPage() {
 
   const ageInMonths = form.age !== "" ? Math.round(Number(form.age) * 12) : null;
   const pregnancyEligible =
-    form.gender === "Female" && ageInMonths !== null && ageInMonths > 120;
+    form.gender === "Female" && ageInMonths !== null && ageInMonths >= 120;
   const showPregnancyMuac =
     pregnancyEligible && form.isPregnant === "true";
   const showChildMuac =
     ageInMonths >= 6 && ageInMonths <= 59;
   const showMuac = showChildMuac || showPregnancyMuac;
-  const showHemoglobin =
-    form.gender === "Female" && ageInMonths !== null && ageInMonths >= 120;
+  const showHemoglobin = form.isPregnant === "true";
 
   const bmi = calculateBMI(form?.weightKg, form?.heightCm);
   const bmiZScore = calculateBMIZScore({ bmi, ageMonths: ageInMonths, gender: form?.gender });
@@ -576,6 +575,54 @@ export default function NewPatientPage() {
     ageMonths: ageInMonths,
     gender: form.gender,
   });
+  const adultStatusResultItems = [];
+  if (pregnancyMuacStatus) {
+    adultStatusResultItems.push({
+      category:
+        pregnancyMuacStatus === "Acute malnutrition"
+          ? "SAM"
+          : pregnancyMuacStatus === "No acute malnutrition"
+            ? "Normal"
+            : "N/A",
+      label: `${
+        pregnancyMuacStatus === "Acute malnutrition"
+          ? "Acute Malnutrition"
+          : pregnancyMuacStatus === "No acute malnutrition"
+            ? "No Acute Malnutrition"
+            : "Insufficient Data"
+      } by MUAC`,
+    });
+  }
+  if (form.hemoglobinGPerDl && anemiaStatus) {
+    adultStatusResultItems.push({
+      category:
+        anemiaStatus === "Anemia"
+          ? "SAM"
+          : anemiaStatus === "No anemia"
+            ? "Normal"
+            : "N/A",
+      label: `${anemiaStatus} by Hemoglobin`,
+    });
+  }
+  adultStatusResultItems.push({
+    category:
+      bmiCategory === "Severe Thinness" || bmiCategory === "Obese"
+        ? "SAM"
+        : bmiCategory === "Thinness" || bmiCategory === "Overweight"
+          ? "MAM"
+          : bmiCategory === "Normal"
+            ? "Normal"
+            : "N/A",
+    label: `${bmiCategory} by BAZ`,
+  });
+  const resultItems =
+    ageInMonths !== null && ageInMonths > 60
+      ? adultStatusResultItems
+      : malnutritionResult.items;
+  const resultMessage =
+    ageInMonths !== null && ageInMonths > 60
+      ? null
+      : malnutritionResult.message;
 
   const hasDraftContent =
     step > 0 ||
@@ -1190,7 +1237,7 @@ export default function NewPatientPage() {
                               const nextPregnancyEligible =
                                 prev.gender === "Female" &&
                                 nextAgeMonths !== null &&
-                                nextAgeMonths > 120;
+                                nextAgeMonths >= 120;
                               const nextPregnancyStatus = nextPregnancyEligible
                                 ? prev.isPregnant
                                 : "";
@@ -1601,7 +1648,9 @@ export default function NewPatientPage() {
                                 setForm((prev) => ({
                                   ...prev,
                                   isPregnant: e.target.value,
-                                  ...(e.target.value === "false" ? { muacCm: "" } : {}),
+                                  ...(e.target.value === "false"
+                                    ? { muacCm: "", hemoglobinGPerDl: "" }
+                                    : {}),
                                 }));
                                 handleFormChange("isPregnant", e.target.value);
                               }}
@@ -1734,10 +1783,10 @@ export default function NewPatientPage() {
                       role="status"
                       className="mt-1 flex w-full flex-wrap gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      {malnutritionResult.message ? (
-                        <span>{malnutritionResult.message}</span>
+                      {resultMessage ? (
+                        <span>{resultMessage}</span>
                       ) : (
-                        malnutritionResult.items.map((item, index) => (
+                        resultItems.map((item, index) => (
                           <span
                             key={`${item.label}-${index}`}
                             className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${item.category === "SAM"
@@ -1802,7 +1851,7 @@ export default function NewPatientPage() {
                                           {
                                             type: supplement,
                                             quantity: "",
-                                            unit: "",
+                                            unit: "Piece",
                                           },
                                         ],
                                       }));
