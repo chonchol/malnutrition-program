@@ -284,7 +284,9 @@ export default function PatientHistoryPage() {
                                 <ul className="ml-4 list-disc">
                                   {a.nutritionalSupplements.map((ns, i) => (
                                     <li key={i}>
-                                      {ns.type}{" "}
+                                      {ns.type === "Others"
+                                        ? `Others${ns.otherName ? ` (${ns.otherName})` : ""}`
+                                        : ns.type}{" "}
                                       {ns.quantity
                                         ? `- ${ns.quantity} ${ns.unit || ""}`
                                         : ""}

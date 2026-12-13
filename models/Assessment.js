@@ -11,6 +11,7 @@ const nutritionalSupplementTypes = [
   "Junior Horlicks",
   "Peanut Butter",
   "Peanut Bar",
+  "Others",
 ];
 
 const MentalResponseSchema = new mongoose.Schema(
@@ -32,6 +33,11 @@ const NutritionalSupplementSchema = new mongoose.Schema(
     unit: {
       type: String,
       enum: ["Spoon", "Piece"],
+    },
+    otherName: {
+      type: String,
+      trim: true,
+      maxlength: 200,
     },
   },
   { _id: false }

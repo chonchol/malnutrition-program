@@ -42,7 +42,8 @@ const nutritionalSupplements = [
   "Cerelac (5 fruits, Multigrain & Milk)",
   "Junior Horlicks",
   "Peanut Butter",
-  "Peanut Bar"
+  "Peanut Bar",
+  "Others"
 ];
 
 export default function NewPatientPage() {
@@ -237,6 +238,14 @@ export default function NewPatientPage() {
       const unanswered = mentalHealthQuestions.filter((q) => !responses[q.key]);
       if (unanswered.length > 0) {
         newErrors.mentalHealth = `${unanswered.length} question(s) not answered`;
+      }
+    } else if (currentStep === 5) {
+      const others = form.nutritionalSupplements.find(
+        (supplement) => supplement.type === "Others"
+      );
+      if (others && !others.otherName?.trim()) {
+        newErrors.nutritionalSupplements =
+          "Please enter the name of the other nutritional supplement";
       }
     }
 
@@ -584,13 +593,12 @@ export default function NewPatientPage() {
           : pregnancyMuacStatus === "No acute malnutrition"
             ? "Normal"
             : "N/A",
-      label: `${
-        pregnancyMuacStatus === "Acute malnutrition"
-          ? "Acute Malnutrition"
-          : pregnancyMuacStatus === "No acute malnutrition"
-            ? "No Acute Malnutrition"
-            : "Insufficient Data"
-      } by MUAC`,
+      label: `${pregnancyMuacStatus === "Acute malnutrition"
+        ? "Acute Malnutrition"
+        : pregnancyMuacStatus === "No acute malnutrition"
+          ? "No Acute Malnutrition"
+          : "Insufficient Data"
+        } by MUAC`,
     });
   }
   if (form.hemoglobinGPerDl && anemiaStatus) {
@@ -743,6 +751,7 @@ export default function NewPatientPage() {
     e.preventDefault();
     if (step !== 5) return;
     setStatus("");
+    if (!validateStep(5)) return;
     if (!draftOwnerId) {
       setStatus("Sign in before saving an assessment.");
       return;
@@ -752,7 +761,7 @@ export default function NewPatientPage() {
       ...form,
       schoolNotAttendingReason:
         form.schoolStatus === "not_attending" &&
-        form.schoolNotAttendingReason
+          form.schoolNotAttendingReason
           ? form.schoolNotAttendingReason
           : undefined,
       date: form.date ? new Date(form.date) : new Date(),
@@ -784,6 +793,8 @@ export default function NewPatientPage() {
         ...s,
         quantity: s.quantity ? Number(s.quantity) : undefined,
         unit: s.unit || undefined,
+        otherName:
+          s.type === "Others" ? s.otherName?.trim() || undefined : undefined,
       })),
       mentalHealth: mentalPayload,
       mentalScore: totalScore,
@@ -1760,24 +1771,23 @@ export default function NewPatientPage() {
 
 
                   <div className="w-full">
-                    <p className="text-sm font-medium text-slate-700 mt-1">Malnutrition Status: </p>
+                    <p className="text-sm font-medium text-slate-700 mt-1">Score: </p>
                     {ageInMonths === null ? (
                       <div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-500">
                         Enter age to determine the appropriate nutrition status.
                       </div>
                     ) : ageInMonths <= 60 ? (
                       <div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none transition-colors border-slate-200 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100">
-                        WHZ: {whzScore === null ? "N/A" : whzScore.toFixed(2)} —{" "}
-                        {acuteMalnutritionStatus || "N/A"}
+                        WHZ: {whzScore === null ? "N/A" : whzScore.toFixed(2)}
                       </div>
                     ) : (<div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm outline-none transition-colors border-slate-200 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100">
-                      BMI: {bmi} - BAZ {bmiZScore === null ? "N/A" : `: ${bmiZScore}`} - {bmiCategory}
+                      BMI: {bmi} - BAZ {bmiZScore === null ? "N/A" : `: ${bmiZScore}`}
                     </div>)}
                   </div>
 
                   <div className="w-full">
                     <p className="text-sm font-medium text-slate-700 dark:text-slate-200 mt-1">
-                      Result:
+                      Malnutrition Status:
                     </p>
                     <div
                       role="status"
@@ -1823,6 +1833,11 @@ export default function NewPatientPage() {
                     <p className="text-xs text-slate-500">
                       Select one or more supplements patient is taking
                     </p>
+                    {errors.nutritionalSupplements && (
+                      <p className="text-xs font-medium text-red-600">
+                        {errors.nutritionalSupplements}
+                      </p>
+                    )}
                     <div className="rounded-xl border border-slate-100 bg-white p-2.5">
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                         {nutritionalSupplements.map((supplement) => {
@@ -1852,6 +1867,9 @@ export default function NewPatientPage() {
                                             type: supplement,
                                             quantity: "",
                                             unit: "Piece",
+                                            ...(supplement === "Others"
+                                              ? { otherName: "" }
+                                              : {}),
                                           },
                                         ],
                                       }));
@@ -1872,55 +1890,81 @@ export default function NewPatientPage() {
                                 </span>
                               </label>
                               {selectedSupplement && (
-                                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2 pl-6">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    step="any"
-                                    placeholder="Quantity"
-                                    aria-label={`${supplement} quantity`}
-                                    value={selectedSupplement.quantity}
-                                    onChange={(e) => {
-                                      setForm((prev) => ({
-                                        ...prev,
-                                        nutritionalSupplements:
-                                          prev.nutritionalSupplements.map((s) =>
-                                            s.type === supplement
-                                              ? { ...s, quantity: e.target.value }
-                                              : s
-                                          ),
-                                      }));
-                                      handleFormChange(
-                                        "nutritionalSupplements",
-                                        e.target.value
-                                      );
-                                    }}
-                                    className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
-                                  />
-                                  <select
-                                    aria-label={`${supplement} unit`}
-                                    value={selectedSupplement.unit}
-                                    onChange={(e) => {
-                                      setForm((prev) => ({
-                                        ...prev,
-                                        nutritionalSupplements:
-                                          prev.nutritionalSupplements.map((s) =>
-                                            s.type === supplement
-                                              ? { ...s, unit: e.target.value }
-                                              : s
-                                          ),
-                                      }));
-                                      handleFormChange(
-                                        "nutritionalSupplements",
-                                        e.target.value
-                                      );
-                                    }}
-                                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
-                                  >
-                                    <option value="">Unit</option>
-                                    <option value="Spoon">Spoon</option>
-                                    <option value="Piece">Piece</option>
-                                  </select>
+                                <div className="mt-2 space-y-2 pl-6">
+                                  {supplement === "Others" && (
+                                    <input
+                                      type="text"
+                                      maxLength={200}
+                                      placeholder="Enter supplement name"
+                                      aria-label="Other nutritional supplement name"
+                                      value={selectedSupplement.otherName || ""}
+                                      onChange={(e) => {
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          nutritionalSupplements:
+                                            prev.nutritionalSupplements.map((s) =>
+                                              s.type === "Others"
+                                                ? { ...s, otherName: e.target.value }
+                                                : s
+                                            ),
+                                        }));
+                                        if (e.target.value.trim()) {
+                                          clearFieldError("nutritionalSupplements");
+                                        }
+                                      }}
+                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                                    />
+                                  )}
+                                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="any"
+                                      placeholder="Quantity"
+                                      aria-label={`${supplement} quantity`}
+                                      value={selectedSupplement.quantity}
+                                      onChange={(e) => {
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          nutritionalSupplements:
+                                            prev.nutritionalSupplements.map((s) =>
+                                              s.type === supplement
+                                                ? { ...s, quantity: e.target.value }
+                                                : s
+                                            ),
+                                        }));
+                                        handleFormChange(
+                                          "nutritionalSupplements",
+                                          e.target.value
+                                        );
+                                      }}
+                                      className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                                    />
+                                    <select
+                                      aria-label={`${supplement} unit`}
+                                      value={selectedSupplement.unit}
+                                      onChange={(e) => {
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          nutritionalSupplements:
+                                            prev.nutritionalSupplements.map((s) =>
+                                              s.type === supplement
+                                                ? { ...s, unit: e.target.value }
+                                                : s
+                                            ),
+                                        }));
+                                        handleFormChange(
+                                          "nutritionalSupplements",
+                                          e.target.value
+                                        );
+                                      }}
+                                      className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                                    >
+                                      <option value="">Unit</option>
+                                      <option value="Spoon">Spoon</option>
+                                      <option value="Piece">Piece</option>
+                                    </select>
+                                  </div>
                                 </div>
                               )}
                             </div>
