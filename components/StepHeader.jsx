@@ -1,11 +1,12 @@
-const StepHeader = ({ step }) => {
+const StepHeader = ({ step, mentalHealthEligible = true }) => {
   const steps = [
     "Administrative info",
     "General information",
     "School & family",
     "Malnutrition",
-    "Mental health",
-    "Management plan",
+    ...(mentalHealthEligible
+      ? ["Mental health", "Management plan"]
+      : []),
   ];
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">

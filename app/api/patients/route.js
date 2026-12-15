@@ -45,6 +45,16 @@ export async function POST(req) {
           !["_id", "__v", "createdBy", "createdAt", "updatedAt"].includes(key)
       )
     );
+    const ageInYears = Number(fields.age);
+    if (
+      Number.isFinite(ageInYears) &&
+      ageInYears < 6
+    ) {
+      delete fields.mentalHealth;
+      delete fields.mentalScore;
+      delete fields.mentalRisk;
+      delete fields.referralOrg;
+    }
     const doc = await Assessment.findOneAndUpdate(
       { createdBy: user.id, clientId },
       { $setOnInsert: { ...fields, clientId, createdBy: user.id } },

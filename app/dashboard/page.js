@@ -7,6 +7,7 @@ import { useSession } from "@/store/useSession";
 import { useTheme } from "@/components/ThemeProvider";
 import { loadAssessments } from "@/lib/assessmentSync";
 import { getAssessments } from "@/lib/offlineVault";
+import { formatAge } from "@/utils/formatAge";
 import {
   ArcElement,
   BarElement,
@@ -127,7 +128,7 @@ export default function DashboardPage() {
     const rows = assessments.map((assessment) => ({
       Camp: assessment.campName,
       Patient: assessment.patientName,
-      Age: assessment.age,
+      Age: formatAge(assessment.age),
       Gender: assessment.gender,
       HeightCm: assessment.heightCm,
       WeightKg: assessment.weightKg,
@@ -255,12 +256,15 @@ export default function DashboardPage() {
               <StatCard
                 title="Avg age"
                 value={
-                  assessments.length
-                    ? Math.round(
-                      assessments.reduce((sum, a) => sum + (a.age || 0), 0) /
-                      assessments.length
-                    )
-                    : 0
+                  formatAge(
+                    assessments.length
+                      ? assessments.reduce(
+                        (sum, assessment) =>
+                          sum + (Number(assessment.age) || 0),
+                        0
+                      ) / assessments.length
+                      : 0
+                  )
                 }
               />
             </div>
@@ -379,7 +383,7 @@ export default function DashboardPage() {
                             {a.campName}
                           </td>
                           <td className="px-3 py-2 text-slate-700 dark:text-slate-200">
-                            {a.age}
+                            {formatAge(a.age)}
                           </td>
                           <td className="px-3 py-2 text-slate-700 dark:text-slate-200">
                             {a.gender}

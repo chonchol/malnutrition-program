@@ -46,6 +46,44 @@ const nutritionalSupplements = [
   "Others"
 ];
 
+const getAgeInMonths = (years, months) => {
+  if (years === "" || months === "") return null;
+
+  const parsedYears = Number(years);
+  const parsedMonths = Number(months);
+  if (
+    !Number.isInteger(parsedYears) ||
+    parsedYears < 0 ||
+    !Number.isInteger(parsedMonths) ||
+    parsedMonths < 0 ||
+    parsedMonths > 11
+  ) {
+    return null;
+  }
+
+  return parsedYears * 12 + parsedMonths;
+};
+
+const getAgePartsFromStoredAge = (age) => {
+  if (
+    age === "" ||
+    age === null ||
+    age === undefined ||
+    !Number.isFinite(Number(age)) ||
+    Number(age) < 0
+  ) {
+    return { ageYears: "", ageMonthsInput: "" };
+  }
+
+  const totalMonths = Math.round(Number(age) * 12);
+  return {
+    ageYears: String(Math.floor(totalMonths / 12)),
+    ageMonthsInput: String(totalMonths % 12),
+  };
+};
+
+const getStoredAgeFromMonths = (totalMonths) => String(totalMonths / 12);
+
 export default function NewPatientPage() {
   const router = useRouter();
   const { user, fetchUser, logout, loading: authLoading } = useSession();
@@ -57,8 +95,10 @@ export default function NewPatientPage() {
   const draftWriteQueue = useRef(Promise.resolve());
   const draftGeneration = useRef(0);
   const skipPatientLookup = useRef(false);
+  const currentNirogLookupId = useRef("");
 
   const resetForm = () => {
+    currentNirogLookupId.current = "";
     setForm({
       date: getTodayDate(),
       surveyType: "new",
@@ -67,6 +107,8 @@ export default function NewPatientPage() {
       campName: "",
       patientName: "",
       age: "",
+      ageYears: "",
+      ageMonthsInput: "",
       gender: "",
       address: "",
       schoolStatus: "",
@@ -100,6 +142,8 @@ export default function NewPatientPage() {
     campName: "",
     patientName: "",
     age: "",
+    ageYears: "",
+    ageMonthsInput: "",
     gender: "",
     address: "",
     schoolStatus: "",
@@ -188,16 +232,24 @@ export default function NewPatientPage() {
 
     if (currentStep === 0) {
       if (!form.date) newErrors.date = "Date is required";
-      if (!form.surveyType) newErrors.surveyType = "Survey type is required";
+      if (!form.surveyType) newErrors.surveyType = "Patient type is required";
       if (form.surveyType === "followup" && !form.surveyStatus)
         newErrors.surveyStatus = "Follow up type is required";
       if (!form.nirogId) newErrors.nirogId = "NIROG ID is required";
     } else if (currentStep === 1) {
       if (!form.campName) newErrors.campName = "Camp name is required";
       if (!form.patientName) newErrors.patientName = "Patient name is required";
-      if (form.age === "") newErrors.age = "Age is required";
-      else if (!Number.isFinite(Number(form.age)) || Number(form.age) < 0)
-        newErrors.age = "Age must be 0 years or older";
+      if (form.ageYears === "" || form.ageMonthsInput === "") {
+        newErrors.age = "Enter the patient's age in years and months";
+      } else if (!Number.isInteger(Number(form.ageYears)) || Number(form.ageYears) < 0) {
+        newErrors.age = "Years must be a whole number 0 or greater";
+      } else if (
+        !Number.isInteger(Number(form.ageMonthsInput)) ||
+        Number(form.ageMonthsInput) < 0 ||
+        Number(form.ageMonthsInput) > 11
+      ) {
+        newErrors.age = "Months must be a whole number from 0 to 11";
+      }
       if (!form.gender) newErrors.gender = "Gender is required";
       if (!form.address) newErrors.address = "Address is required";
     } else if (currentStep === 2) {
@@ -234,12 +286,19 @@ export default function NewPatientPage() {
         newErrors.hemoglobinGPerDl = "Hemoglobin must be greater than 0";
       if (ageInMonths >= 0 && ageInMonths <= 60 && form.bilateralOedema === "")
         newErrors.bilateralOedema = "Please record whether bilateral oedema is present";
-    } else if (currentStep === 4) {
+      const others = form.nutritionalSupplements.find(
+        (supplement) => supplement.type === "Others"
+      );
+      if (others && !others.otherName?.trim()) {
+        newErrors.nutritionalSupplements =
+          "Please enter the name of the other nutritional supplement";
+      }
+    } else if (currentStep === 4 && mentalHealthEligible) {
       const unanswered = mentalHealthQuestions.filter((q) => !responses[q.key]);
       if (unanswered.length > 0) {
         newErrors.mentalHealth = `${unanswered.length} question(s) not answered`;
       }
-    } else if (currentStep === 5) {
+    } else if (currentStep === 5 && mentalHealthEligible) {
       const others = form.nutritionalSupplements.find(
         (supplement) => supplement.type === "Others"
       );
@@ -256,7 +315,7 @@ export default function NewPatientPage() {
   const handleNextStep = () => {
     if (validateStep(step)) {
       setErrors({});
-      setStep((s) => Math.min(5, s + 1));
+      setStep((s) => Math.min(finalStep, s + 1));
     }
   };
 
@@ -273,6 +332,39 @@ export default function NewPatientPage() {
     if (value) {
       clearFieldError(fieldName);
     }
+  };
+
+  const handleNirogIdChange = (value) => {
+    currentNirogLookupId.current = value;
+    setIsDataFromPrevious(false);
+    setNirogSearchError("");
+    setForm((previous) => ({
+      ...previous,
+      nirogId: value,
+      campName: "",
+      patientName: "",
+      age: "",
+      ageYears: "",
+      ageMonthsInput: "",
+      gender: "",
+      address: "",
+      schoolStatus: "",
+      schoolNotAttendingReason: "",
+      campStayYears: "",
+      livesWithParents: "",
+      familySize: "",
+      heightCm: "",
+      weightKg: "",
+      muacCm: "",
+      bilateralOedema: "",
+      isPregnant: "",
+      hemoglobinGPerDl: "",
+      nutritionalSupplements: [],
+    }));
+    setResponses({});
+    setReferralOrg("");
+    setErrors({});
+    handleFormChange("nirogId", value);
   };
 
   const handleSchoolStatusChange = (value) => {
@@ -367,6 +459,7 @@ export default function NewPatientPage() {
     }
 
     if (!form.nirogId || form.nirogId.length < 1) {
+      currentNirogLookupId.current = "";
       setNirogSearchError("");
       setIsDataFromPrevious(false);
       return;
@@ -374,15 +467,30 @@ export default function NewPatientPage() {
 
     // Debounce the search
     const timer = setTimeout(async () => {
+      const searchedNirogId = form.nirogId;
+      currentNirogLookupId.current = searchedNirogId;
       setNirogSearchLoading(true);
       setNirogSearchError("");
       let localAssessment = null;
       const applyPreviousAssessment = (previous) => {
+        if (currentNirogLookupId.current !== searchedNirogId) return;
+        const previousAgeParts = getAgePartsFromStoredAge(previous.age);
+        const previousAgeInMonths = getAgeInMonths(
+          previousAgeParts.ageYears,
+          previousAgeParts.ageMonthsInput
+        );
         setForm((prev) => ({
           ...prev,
           campName: previous.campName || prev.campName,
           patientName: previous.patientName || prev.patientName,
-          age: previous.age?.toString() || prev.age,
+          age: previousAgeInMonths === null
+            ? prev.age
+            : getStoredAgeFromMonths(previousAgeInMonths),
+          ...(
+            previous.age !== null && previous.age !== undefined
+              ? previousAgeParts
+              : {}
+          ),
           gender: previous.gender || prev.gender,
           address: previous.address || prev.address,
           schoolStatus: previous.schoolStatus || prev.schoolStatus,
@@ -399,15 +507,16 @@ export default function NewPatientPage() {
       try {
         localAssessment = getAssessmentByNirogId(
           draftOwnerId,
-          form.nirogId
+          searchedNirogId
         );
         if (!navigator.onLine && localAssessment) {
           applyPreviousAssessment(localAssessment);
           return;
         }
         const res = await fetch(
-          `/api/patients/search?nirogId=${encodeURIComponent(form.nirogId)}`
+          `/api/patients/search?nirogId=${encodeURIComponent(searchedNirogId)}`
         );
+        if (currentNirogLookupId.current !== searchedNirogId) return;
         if (res.ok) {
           const data = await res.json();
           if (data.found && data.data) {
@@ -428,6 +537,7 @@ export default function NewPatientPage() {
           }
         }
       } catch (error) {
+        if (currentNirogLookupId.current !== searchedNirogId) return;
         console.error("Search error:", error);
         if (localAssessment) {
           applyPreviousAssessment(localAssessment);
@@ -440,7 +550,9 @@ export default function NewPatientPage() {
           setIsDataFromPrevious(false);
         }
       } finally {
-        setNirogSearchLoading(false);
+        if (currentNirogLookupId.current === searchedNirogId) {
+          setNirogSearchLoading(false);
+        }
       }
     }, 500); // Debounce for 500ms
 
@@ -486,7 +598,47 @@ export default function NewPatientPage() {
     if (draftOwnerReady === draftOwnerId && isOnline) syncQueue();
   }, [draftOwnerReady, draftOwnerId, isOnline, syncQueue]);
 
-  const ageInMonths = form.age !== "" ? Math.round(Number(form.age) * 12) : null;
+  const ageInMonths = getAgeInMonths(form.ageYears, form.ageMonthsInput);
+  const mentalHealthEligible =
+    ageInMonths !== null && ageInMonths >= 72;
+  const finalStep = mentalHealthEligible ? 5 : 3;
+  const updateAgeInput = (field, value) => {
+    const nextYears = field === "ageYears" ? value : form.ageYears;
+    const nextMonths = field === "ageMonthsInput" ? value : form.ageMonthsInput;
+    const nextAgeInMonths = getAgeInMonths(nextYears, nextMonths);
+
+    setForm((previous) => {
+      const ageYears = field === "ageYears" ? value : previous.ageYears;
+      const ageMonthsInput =
+        field === "ageMonthsInput" ? value : previous.ageMonthsInput;
+      const updatedAgeInMonths = getAgeInMonths(ageYears, ageMonthsInput);
+      const pregnancyEligible =
+        previous.gender === "Female" &&
+        updatedAgeInMonths !== null &&
+        updatedAgeInMonths >= 120;
+      const isPregnant = pregnancyEligible ? previous.isPregnant : "";
+      const muacStillApplies =
+        (updatedAgeInMonths >= 6 && updatedAgeInMonths <= 59) ||
+        (pregnancyEligible && isPregnant === "true");
+
+      return {
+        ...previous,
+        ageYears,
+        ageMonthsInput,
+        age: updatedAgeInMonths === null
+          ? ""
+          : getStoredAgeFromMonths(updatedAgeInMonths),
+        isPregnant,
+        muacCm: muacStillApplies ? previous.muacCm : "",
+        hemoglobinGPerDl:
+          updatedAgeInMonths !== null && updatedAgeInMonths >= 120
+            ? previous.hemoglobinGPerDl
+            : "",
+      };
+    });
+
+    if (nextAgeInMonths !== null) clearFieldError("age");
+  };
   const pregnancyEligible =
     form.gender === "Female" && ageInMonths !== null && ageInMonths >= 120;
   const showPregnancyMuac =
@@ -691,17 +843,41 @@ export default function NewPatientPage() {
   const restoreDraft = () => {
     if (!draftCandidate) return;
     const draft = draftCandidate;
+    currentNirogLookupId.current = String(draft.form.nirogId || "");
     skipPatientLookup.current = Boolean(draft.form.nirogId);
-    setForm((current) => ({ ...current, ...draft.form }));
+    const draftAgeParts =
+      draft.form.ageYears !== undefined &&
+        draft.form.ageMonthsInput !== undefined
+        ? {
+          ageYears: draft.form.ageYears,
+          ageMonthsInput: draft.form.ageMonthsInput,
+        }
+        : getAgePartsFromStoredAge(draft.form.age);
+    const draftAgeInMonths = getAgeInMonths(
+      draftAgeParts.ageYears,
+      draftAgeParts.ageMonthsInput
+    );
+    setForm((current) => ({
+      ...current,
+      ...draft.form,
+      ...draftAgeParts,
+      age: draftAgeInMonths === null
+        ? ""
+        : getStoredAgeFromMonths(draftAgeInMonths),
+    }));
     setResponses(
       draft.responses && typeof draft.responses === "object"
         ? draft.responses
         : {}
     );
     setReferralOrg(draft.referralOrg || "");
+    const restoredMentalHealthEligible =
+      draftAgeInMonths !== null && draftAgeInMonths >= 72;
     setStep(
       Number.isInteger(draft.step)
-        ? Math.min(5, Math.max(0, draft.step))
+        ? restoredMentalHealthEligible
+          ? Math.min(5, Math.max(0, draft.step))
+          : Math.min(3, Math.max(0, draft.step))
         : 0
     );
     setErrors({});
@@ -749,16 +925,19 @@ export default function NewPatientPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (step !== 5) return;
+    if (step !== finalStep) return;
     setStatus("");
-    if (!validateStep(5)) return;
+    if (!validateStep(finalStep)) return;
     if (!draftOwnerId) {
       setStatus("Sign in before saving an assessment.");
       return;
     }
+    const assessmentForm = { ...form };
+    delete assessmentForm.ageYears;
+    delete assessmentForm.ageMonthsInput;
     const payload = {
       clientId: createAssessmentClientId(),
-      ...form,
+      ...assessmentForm,
       schoolNotAttendingReason:
         form.schoolStatus === "not_attending" &&
           form.schoolNotAttendingReason
@@ -796,10 +975,14 @@ export default function NewPatientPage() {
         otherName:
           s.type === "Others" ? s.otherName?.trim() || undefined : undefined,
       })),
-      mentalHealth: mentalPayload,
-      mentalScore: totalScore,
-      mentalRisk: riskStatus,
-      referralOrg,
+      ...(mentalHealthEligible
+        ? {
+          mentalHealth: mentalPayload,
+          mentalScore: totalScore,
+          mentalRisk: riskStatus,
+          referralOrg,
+        }
+        : {}),
     };
     const saveOnline = async () => {
       let res;
@@ -988,7 +1171,10 @@ export default function NewPatientPage() {
             onSubmit={handleSubmit}
             className="glass grid gap-6 rounded-3xl p-6 md:grid-cols-[1fr]"
           >
-            <StepHeader step={step} />
+            <StepHeader
+              step={step}
+              mentalHealthEligible={mentalHealthEligible}
+            />
 
             {step === 0 && (
               <section className="grid gap-4 md:grid-cols-1">
@@ -1042,9 +1228,9 @@ export default function NewPatientPage() {
 
                     <div className="rounded-xl border border-slate-100 bg-white px-3 py-3">
                       <p className="text-sm font-semibold text-slate-800">
-                        Survey Type
+                        Patient Type
                       </p>
-                      <p className="text-xs text-slate-500">জরিপের ধরণ</p>
+                      <p className="text-xs text-slate-500">রোগীর ধরণ</p>
                       <div className="mt-2 flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
                         <RadioPill
                           name="surveyType"
@@ -1129,10 +1315,7 @@ export default function NewPatientPage() {
                         <Input
                           type="text"
                           value={form.nirogId}
-                          onChange={(e) => {
-                            setForm({ ...form, nirogId: e.target.value });
-                            handleFormChange("nirogId", e.target.value);
-                          }}
+                          onChange={(e) => handleNirogIdChange(e.target.value)}
                           error={errors.nirogId}
                           required
                         />
@@ -1233,47 +1416,34 @@ export default function NewPatientPage() {
                           From previous record
                         </p>
                       )}
-                      <div className="mt-2 flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
+                      <div className="mt-2 grid grid-cols-2 gap-3">
                         <Input
-                          label="Age (years)"
+                          label="Years (বছর)"
                           type="number"
                           min={0}
-                          step={0.01}
-                          value={form.age}
-                          onChange={(e) => {
-                            const nextAgeMonths = e.target.value === ""
-                              ? null
-                              : Math.round(Number(e.target.value) * 12);
-                            setForm((prev) => {
-                              const nextPregnancyEligible =
-                                prev.gender === "Female" &&
-                                nextAgeMonths !== null &&
-                                nextAgeMonths >= 120;
-                              const nextPregnancyStatus = nextPregnancyEligible
-                                ? prev.isPregnant
-                                : "";
-                              const muacStillApplies =
-                                (nextAgeMonths >= 6 && nextAgeMonths <= 59) ||
-                                (nextPregnancyEligible && nextPregnancyStatus === "true");
-                              return {
-                                ...prev,
-                                age: e.target.value,
-                                isPregnant: nextPregnancyStatus,
-                                muacCm: muacStillApplies ? prev.muacCm : "",
-                                hemoglobinGPerDl:
-                                  nextAgeMonths !== null && nextAgeMonths >= 120
-                                    ? prev.hemoglobinGPerDl
-                                    : "",
-                              };
-                            });
-                            handleFormChange("age", e.target.value);
-                          }}
-                          error={errors.age}
-                          required
+                          step={1}
+                          value={form.ageYears}
+                          onChange={(e) => updateAgeInput("ageYears", e.target.value)}
+                        />
+                        <Input
+                          label="Months (মাস)"
+                          type="number"
+                          min={0}
+                          max={11}
+                          step={1}
+                          value={form.ageMonthsInput}
+                          onChange={(e) =>
+                            updateAgeInput("ageMonthsInput", e.target.value)
+                          }
                         />
                       </div>
+                      {errors.age && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errors.age}
+                        </p>
+                      )}
                       <p className="mt-1 text-xs text-slate-500">
-                        Decimal years are accepted (for example, 0.08 is about 1 month; 0.5 is 6 months).
+                        Enter 0–11 months. Example: 2 years 5 months → Years 2, Months 5.
                       </p>
                     </div>
 
@@ -1771,7 +1941,7 @@ export default function NewPatientPage() {
 
 
                   <div className="w-full">
-                    <p className="text-sm font-medium text-slate-700 mt-1">Score: </p>
+                    <p className="text-sm font-medium text-slate-700 mt-1">Z Score: </p>
                     {ageInMonths === null ? (
                       <div className="mt-1 w-full rounded-xl border bg-white px-3 py-2 text-sm text-slate-500">
                         Enter age to determine the appropriate nutrition status.
@@ -1977,7 +2147,7 @@ export default function NewPatientPage() {
               </section>
             )}
 
-            {step === 4 && (
+            {mentalHealthEligible && step === 4 && (
               <section className="rounded-2xl border border-slate-100 bg-white/80 p-4 shadow-sm">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Mental Health Assessment
@@ -2038,7 +2208,7 @@ export default function NewPatientPage() {
               </section>
             )}
 
-            {step === 5 && (
+            {mentalHealthEligible && step === 5 && (
               <section className="space-y-4 rounded-2xl border border-slate-100 bg-white/80 p-4 shadow-sm">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Management Plan
@@ -2126,7 +2296,7 @@ export default function NewPatientPage() {
                 )}
               </div>
               <div className="flex gap-2">
-                {step < 5 && (
+                {step < finalStep && (
                   <button
                     type="button"
                     onClick={handleNextStep}
@@ -2135,7 +2305,7 @@ export default function NewPatientPage() {
                     Next
                   </button>
                 )}
-                {step === 5 && (
+                {step === finalStep && (
                   <button
                     type="submit"
                     className="rounded-2xl bg-linear-to-r from-sky-500 to-emerald-400 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-200/60"

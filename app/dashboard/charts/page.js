@@ -23,6 +23,7 @@ import { Bar, Line, Pie } from "react-chartjs-2";
 import { useTheme } from "@/components/ThemeProvider";
 import { loadAssessments } from "@/lib/assessmentSync";
 import { getAssessments } from "@/lib/offlineVault";
+import { formatAge } from "@/utils/formatAge";
 
 ChartJS.register(
     CategoryScale,
@@ -594,10 +595,13 @@ export default function ChartsPage() {
                                 <p className="text-sm text-slate-600 mb-1 dark:text-slate-300">Average Age</p>
                                 <p className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                                     {assessments.length > 0
-                                        ? (
-                                            assessments.reduce((sum, a) => sum + (a.age || 0), 0) /
-                                            assessments.length
-                                        ).toFixed(1)
+                                        ? formatAge(
+                                            assessments.reduce(
+                                                (sum, assessment) =>
+                                                    sum + (Number(assessment.age) || 0),
+                                                0
+                                            ) / assessments.length
+                                        )
                                         : "N/A"}
                                 </p>
                             </div>
@@ -674,7 +678,7 @@ export default function ChartsPage() {
                                             <span className="font-semibold ml-3">NIROG ID:</span>{" "}
                                             {nirogId} |
                                             <span className="font-semibold ml-3">Age:</span>{" "}
-                                            {patientAge} years |
+                                            {formatAge(patientAge)} |
                                             <span className="font-semibold ml-3">Metrics:</span>{" "}
                                             {isChildPatient ? "Child (5 years or younger)" : "Over 5 years"} |
                                             <span className="font-semibold ml-3">Gender:</span>{" "}

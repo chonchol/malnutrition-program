@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { loadAssessments } from "@/lib/assessmentSync";
 import { getAssessments } from "@/lib/offlineVault";
+import { formatAge } from "@/utils/formatAge";
 
 export default function ReportsPage() {
     const router = useRouter();
@@ -183,7 +184,7 @@ export default function ReportsPage() {
                 "Survey Status": a.SurveyStatus || "N/A",
                 Camp: a.campName || "N/A",
                 Name: a.patientName || "N/A",
-                Age: a.age || "N/A",
+                Age: formatAge(a.age),
                 Address: a.address || "N/A",
                 Gender: a.gender || "N/A",
                 "School Status": a.schoolStatus || "N/A",
@@ -524,7 +525,7 @@ export default function ReportsPage() {
                                                         {assessment.nirogId || "N/A"}
                                                     </td>
                                                     <td className="px-6 py-3 text-sm text-slate-600 dark:text-slate-400">
-                                                        {assessment.age || "N/A"}
+                                                        {formatAge(assessment.age)}
                                                     </td>
                                                     <td className="px-6 py-3 text-sm text-slate-600 dark:text-slate-400">
                                                         {assessment.gender || "N/A"}

@@ -5,6 +5,7 @@ import { useSidebarState } from "@/components/useSidebarState";
 import { useSession } from "@/store/useSession";
 import { loadAssessments } from "@/lib/assessmentSync";
 import { getAssessments } from "@/lib/offlineVault";
+import { formatAge } from "@/utils/formatAge";
 import { format, parseISO } from "date-fns";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -164,7 +165,7 @@ export default function PatientHistoryPage() {
                             </span>
                           </h3>
                           <p className="text-sm text-slate-600 dark:text-slate-400">
-                            Camp: {a.campName || "N/A"} · Age: {a.age || "N/A"}{" "}
+                            Camp: {a.campName || "N/A"} · Age: {formatAge(a.age)}{" "}
                             · Gender: {a.gender || "N/A"}
                           </p>
                         </div>
